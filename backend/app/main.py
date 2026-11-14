@@ -36,16 +36,22 @@ log = logging.getLogger("main")
 
 
 async def run_polling():
-    """Keeps the bot alive: any crash is logged and polling restarts."""
+    """Keeps the bot alive: a crash or a redeploy conflict restarts polling.
+
+    During a rolling redeploy the old and new container both long-poll, and
+    Telegram terminates one of them with a TelegramConflictError. aiogram then
+    stops polling and returns normally, so returning here would leave the bot
+    deaf until the next restart.
+    """
     while True:
         try:
             await dp.start_polling(bot, handle_signals=False)
-            return
+            log.warning("Polling stopped, restarting in 5s")
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("Polling crashed, restarting in 5s")
-            await asyncio.sleep(5)
+        await asyncio.sleep(5)
 
 
 async def maintenance_loop():
