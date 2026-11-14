@@ -72,10 +72,6 @@ server from §2 and let Vercel serve only the UI.
 4. Point `WEBAPP_URL` in `.env` (and the bot’s Web App URL in @BotFather → `/newapp`) at the
    Vercel domain so the Mini App opens from the bot.
 
-Until step 2 is done the deployment answers `/api/*` with a JSON 503 from
-`api/[...path].js`, so the Mini App explains that the API is missing instead of
-showing a JSON parse error.
-
 ## 3. Add your first products
 
 Open the bot as an admin and send `/admin`.
