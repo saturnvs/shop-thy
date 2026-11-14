@@ -1,0 +1,51 @@
+@import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Manrope:wght@400;500;700&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0; color: #f6eeee; font-family: Manrope, system-ui, sans-serif; -webkit-tap-highlight-color: transparent;
+  background:
+    radial-gradient(120% 60% at 50% -10%, rgba(179,18,31,.38), transparent 60%),
+    radial-gradient(80% 40% at 100% 100%, rgba(90,10,18,.45), transparent 70%),
+    #050507;
+  background-attachment: fixed;
+}
+::-webkit-scrollbar { display: none; }
+input, textarea { font-family: inherit; }
+
+@layer components {
+  .card {
+    @apply rounded-3xl border border-neon/15 bg-gradient-to-b from-[#16090c] to-coal;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.04), 0 10px 30px -18px rgba(255,35,64,.35);
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3.5 font-display text-base font-bold text-white transition active:scale-[.98] disabled:opacity-50;
+    background: linear-gradient(135deg, #ff2340 0%, #b3121f 100%);
+    box-shadow: 0 0 22px rgba(255,35,64,.45), inset 0 1px 0 rgba(255,255,255,.25);
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl border border-neon/35 px-4 py-2.5 font-display text-sm font-semibold text-bone transition active:scale-[.98] disabled:opacity-50;
+    background: rgba(255,35,64,.07);
+  }
+  .field {
+    @apply w-full rounded-2xl border border-neon/20 bg-black/50 px-4 py-3 text-[15px] text-bone outline-none placeholder:text-ash/70 focus:border-neon focus:shadow-glow-sm;
+  }
+  .neon-text { text-shadow: 0 0 6px rgba(255,35,64,.9), 0 0 22px rgba(255,35,64,.55); }
+  .price { @apply font-display font-bold text-neon; text-shadow: 0 0 10px rgba(255,35,64,.55); }
+  .chip { @apply whitespace-nowrap rounded-full border border-neon/25 px-4 py-2 font-display text-sm font-semibold text-ash transition; }
+  .chip-on { @apply border-neon text-white shadow-glow-sm; background: rgba(255,35,64,.22); }
+  .view { animation: view-in .22s ease-out; }
+}
+
+/* the one scripted moment: the logo powers on */
+.logo-on { animation: power-on 1.1s steps(1, end) 1; }
+@keyframes power-on {
+  0% { opacity: .15; text-shadow: none; } 12% { opacity: 1; } 18% { opacity: .2; } 30% { opacity: 1; }
+  38% { opacity: .35; } 52% { opacity: 1; }
+}
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .logo-on, .view { animation: none; } * { transition: none !important; } }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #ff2340; outline-offset: 2px; }
