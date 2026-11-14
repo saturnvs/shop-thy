@@ -1,5 +1,7 @@
 from functools import lru_cache
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +17,7 @@ class Settings(BaseSettings):
     media_dir: str = "/data/media"
     log_dir: str = "/data/logs"
     cors_origins: str = ""                # comma separated origins allowed to call /api (e.g. the Vercel Mini App)
+    db_ssl: bool = False                  # true for managed Postgres reached over the internet (Neon, Supabase, Railway proxy)
 
     # Security
     init_data_max_age: int = 86400        # seconds Telegram initData stays valid
@@ -28,6 +31,21 @@ class Settings(BaseSettings):
     loyalty_every_n_orders: int = 5
     loyalty_bonus_points: int = 50
     new_badge_days: int = 7
+
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def _normalize_database_url(cls, v: str) -> str:
+        """Accept the URLs hosting providers hand out (postgres://…) and drop libpq-only params."""
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                v = "postgresql+asyncpg://" + v[len(prefix):]
+                break
+        parts = urlsplit(v)
+        if parts.query:
+            kept = [(k, val) for k, val in parse_qsl(parts.query, keep_blank_values=True)
+                    if k not in {"sslmode", "ssl", "channel_binding"}]
+            v = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment))
+        return v
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -44,3 +62,8 @@ def get_settings() -> Settings:
 
 
 settings = get_settings()
+
+
+def asyncpg_connect_args() -> dict:
+    """asyncpg needs ssl as a connect argument, not as a URL parameter."""
+    return {"ssl": True} if settings.db_ssl else {}

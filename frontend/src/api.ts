@@ -27,6 +27,8 @@ export interface RewardsData {
 
 export class ApiError extends Error {}
 
+const OFFLINE = 'The shop is not online right now. Please try again later.'
+
 // Same origin by default (backend serves the build). Set VITE_API_URL when the
 // Mini App is hosted separately, e.g. on Vercel, to point at the backend.
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
@@ -37,11 +39,17 @@ export async function api<T = any>(path: string, body?: unknown, method?: string
     headers: { 'Content-Type': 'application/json', Authorization: 'tma ' + (tg?.initData ?? '') },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
+  // A HTML body means the request never reached the API (e.g. a static host
+  // answering with index.html); reporting a JSON parse error there is useless.
+  const isJson = (res.headers.get('content-type') ?? '').includes('application/json')
   if (!res.ok) {
-    let msg = 'Something went wrong. Please try again.'
-    try { const j = await res.json(); if (typeof j.detail === 'string') msg = j.detail } catch { /* ignore */ }
+    let msg = OFFLINE
+    if (isJson) {
+      try { const j = await res.json(); if (typeof j.detail === 'string') msg = j.detail } catch { /* ignore */ }
+    }
     throw new ApiError(msg)
   }
+  if (!isJson) throw new ApiError(OFFLINE)
   return res.json()
 }
 
