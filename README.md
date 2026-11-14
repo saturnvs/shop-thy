@@ -61,8 +61,9 @@ bot **cannot** run there (long polling, PostgreSQL, persistent media) – keep t
 server from §2 and let Vercel serve only the UI.
 
 1. Import the repository in Vercel and deploy. `vercel.json` already runs the build from
-   `frontend/` (`vite build` → `frontend/dist`) and rewrites every path to `/index.html`,
-   so no “404: NOT_FOUND” and no extra project settings are needed.
+   `frontend/` (`vite build` → `frontend/dist`) and rewrites every path to `/index.html`.
+   Keep the project's **Root Directory empty** (the repo root) – pointing it at a
+   subdirectory makes Vercel fail with “The specified Root Directory … does not exist”.
 2. **Settings → Environment Variables** → `VITE_API_URL` = your backend’s public HTTPS URL
    (`https://shop.example.com`, no trailing slash, no `/api`), then redeploy. Without it the
    Mini App calls `/api` on its own origin, which is correct for the Docker deployment only.
