@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Category, Product, api } from '../api'
 import { Empty, ProductCard, Skeleton } from '../ui'
+import { usePrefs } from '../prefs'
 
 export default function Shop({ onOpen, toast }: { onOpen: (id: number) => void; toast: (t: string) => void }) {
+  const { t } = usePrefs()
   const [cats, setCats] = useState<Category[]>([])
   const [cat, setCat] = useState<number | null>(null)
   const [q, setQ] = useState('')
@@ -27,17 +29,17 @@ export default function Shop({ onOpen, toast }: { onOpen: (id: number) => void; 
 
   return (
     <div className="space-y-4">
-      <input className="field" placeholder="Search assets" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search assets" />
+      <input className="field" placeholder={t('search')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('search')} />
       {cats.length > 0 && (
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4">
-          <button className={`chip ${cat === null ? 'chip-on' : ''}`} onClick={() => setCat(null)}>All</button>
+          <button className={`chip ${cat === null ? 'chip-on' : ''}`} onClick={() => setCat(null)}>{t('all')}</button>
           {cats.map((c) => (
             <button key={c.id} className={`chip ${cat === c.id ? 'chip-on' : ''}`} onClick={() => setCat(c.id)}>{c.name}</button>
           ))}
         </div>
       )}
       {items === null ? <Skeleton /> : items.length === 0 ? (
-        <Empty title="Nothing here yet" hint={q ? 'Try a different search.' : 'New assets are added regularly. Check back soon.'} />
+        <Empty title={t('empty_title')} hint={q ? t('empty_search') : t('empty_default')} />
       ) : (
         <div className="grid grid-cols-2 gap-3">
           {items.map((p) => <ProductCard key={p.id} p={p} onOpen={() => onOpen(p.id)} onFav={() => fav(p)} />)}

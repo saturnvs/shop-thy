@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Me, OrderRow, Product, Tx, api, fmtDate, haptic, tg } from '../api'
+import { Me, OrderRow, Product, api, fmtDate, haptic, tg } from '../api'
 import { Empty, ProductCard, Sheet } from '../ui'
+import { Key } from '../i18n'
+import { usePrefs } from '../prefs'
 
-type View = 'orders' | 'favorites' | 'transactions'
-const STATUS: Record<string, string> = { paid: 'Paid', delivering: 'Sending', delivered: 'Delivered', refunded: 'Refunded', pending: 'Pending' }
+type View = 'orders' | 'favorites'
+const STATUS: Record<string, Key> = { paid: 'st_paid', delivering: 'st_delivering', delivered: 'st_delivered', refunded: 'st_refunded', pending: 'st_pending' }
+const VIEW_LABEL: Record<View, Key> = { orders: 'view_downloads', favorites: 'view_favorites' }
 
-export default function Profile({ me, toast, onOpen }: { me: Me; toast: (t: string) => void; onOpen: (id: number) => void }) {
+export default function Profile({ me, toast, onOpen, onSettings }: { me: Me; toast: (t: string) => void; onOpen: (id: number) => void; onSettings: () => void }) {
+  const { t, lang } = usePrefs()
   const [view, setView] = useState<View>('orders')
   const [orders, setOrders] = useState<OrderRow[] | null>(null)
   const [favs, setFavs] = useState<Product[] | null>(null)
-  const [txs, setTxs] = useState<Tx[] | null>(null)
   const [help, setHelp] = useState(false)
   const [msg, setMsg] = useState('')
 
@@ -17,15 +20,14 @@ export default function Profile({ me, toast, onOpen }: { me: Me; toast: (t: stri
     const err = (e: Error) => toast(e.message)
     if (view === 'orders') api<OrderRow[]>('/orders').then(setOrders).catch(err)
     if (view === 'favorites') api<Product[]>('/favorites').then(setFavs).catch(err)
-    if (view === 'transactions') api<Tx[]>('/transactions').then(setTxs).catch(err)
   }, [view, toast])
 
   const resend = async (id: number) => {
-    try { await api(`/orders/${id}/resend`, {}); haptic('success'); toast('Sent to your chat with the bot.') }
+    try { await api(`/orders/${id}/resend`, {}); haptic('success'); toast(t('sent_to_chat')) }
     catch (e) { haptic('error'); toast((e as Error).message) }
   }
   const sendHelp = async () => {
-    try { await api('/support', { message: msg }); setMsg(''); setHelp(false); toast('Message sent. We will reply in the bot chat.') }
+    try { await api('/support', { message: msg }); setMsg(''); setHelp(false); toast(t('msg_sent')) }
     catch (e) { toast((e as Error).message) }
   }
   const unfav = (p: Product) => {
@@ -36,43 +38,37 @@ export default function Profile({ me, toast, onOpen }: { me: Me; toast: (t: stri
   return (
     <div className="space-y-5">
       <section className="card flex items-center gap-4 p-4">
-        <div className="grid h-14 w-14 place-items-center rounded-full font-display text-2xl font-bold text-white shadow-glow"
-          style={{ background: 'linear-gradient(135deg,#ff2340,#5a0a12)' }}>
+        <div className="avatar-glow grid h-14 w-14 shrink-0 place-items-center rounded-full font-display text-2xl font-bold text-onaccent shadow-glow">
           {(me.first_name ?? '?').slice(0, 1).toUpperCase()}
         </div>
-        <div className="min-w-0">
-          <div className="truncate font-display text-lg font-bold">{me.first_name ?? 'Customer'}</div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-display text-lg font-bold">{me.first_name ?? t('customer')}</div>
           <div className="truncate text-sm text-ash">{me.username ? `@${me.username} · ` : ''}ID {me.id}</div>
         </div>
-      </section>
-
-      <section className="grid grid-cols-3 gap-3 text-center">
-        {[['Orders', me.orders], ['Spent', `⭐ ${me.spent}`], ['Points', me.points]].map(([k, v]) => (
-          <div key={k as string} className="card py-3">
-            <div className="price text-xl">{v}</div><div className="text-xs text-ash">{k}</div>
-          </div>
-        ))}
+        <div className="shrink-0 text-center">
+          <div className="price text-xl">{me.downloads}</div>
+          <div className="text-xs text-ash">{t('stat_downloads')}</div>
+        </div>
       </section>
 
       <div className="flex gap-2">
-        {(['orders', 'favorites', 'transactions'] as View[]).map((v) => (
-          <button key={v} className={`chip flex-1 capitalize ${view === v ? 'chip-on' : ''}`} onClick={() => setView(v)}>{v}</button>
+        {(['orders', 'favorites'] as View[]).map((v) => (
+          <button key={v} className={`chip flex-1 px-2 ${view === v ? 'chip-on' : ''}`} onClick={() => setView(v)}>{t(VIEW_LABEL[v])}</button>
         ))}
       </div>
 
       {view === 'orders' && (orders === null ? <div className="card h-24 animate-pulse" /> : orders.length === 0 ? (
-        <Empty title="No orders yet" hint="Your purchases and downloads will appear here." />
+        <Empty title={t('no_orders')} hint={t('no_orders_hint')} />
       ) : (
         <div className="space-y-3">
           {orders.map((o) => (
             <div key={o.id} className="card p-4">
               <div className="flex items-start justify-between gap-3">
                 <button className="text-left font-bold" onClick={() => onOpen(o.product_id)}>{o.title}</button>
-                <span className="price shrink-0">⭐ {o.price}</span>
               </div>
               <div className="mt-1 flex items-center justify-between text-sm text-ash">
-                <span>#{o.id} · {fmtDate(o.created_at)} · {STATUS[o.status] ?? o.status}</span>
-                {['paid', 'delivered'].includes(o.status) && <button className="btn-ghost" onClick={() => resend(o.id)}>Download</button>}
+                <span>#{o.id} · {fmtDate(o.created_at)} · {STATUS[o.status] ? t(STATUS[o.status]) : o.status}</span>
+                {['paid', 'delivered'].includes(o.status) && <button className="btn-ghost" onClick={() => resend(o.id)}>{t('download')}</button>}
               </div>
             </div>
           ))}
@@ -80,35 +76,25 @@ export default function Profile({ me, toast, onOpen }: { me: Me; toast: (t: stri
       ))}
 
       {view === 'favorites' && (favs === null ? <div className="card h-24 animate-pulse" /> : favs.length === 0 ? (
-        <Empty title="No favorites yet" hint="Tap the heart on any product to save it here." />
+        <Empty title={t('no_favs')} hint={t('no_favs_hint')} />
       ) : (
         <div className="grid grid-cols-2 gap-3">{favs.map((p) => <ProductCard key={p.id} p={p} onOpen={() => onOpen(p.id)} onFav={() => unfav(p)} />)}</div>
       ))}
 
-      {view === 'transactions' && (txs === null ? <div className="card h-24 animate-pulse" /> : txs.length === 0 ? (
-        <Empty title="No transactions yet" />
-      ) : (
-        <div className="card divide-y divide-neon/10">
-          {txs.map((t) => (
-            <div key={t.id} className="flex items-center justify-between px-4 py-3 text-sm">
-              <div><div>{t.kind === 'payment' ? 'Payment' : 'Refund'}{t.order_id ? ` · order #${t.order_id}` : ''}</div><div className="text-xs text-ash">{fmtDate(t.at)}</div></div>
-              <div className={`font-display font-bold ${t.kind === 'payment' ? 'text-bone' : 'text-neon'}`}>{t.kind === 'payment' ? '-' : '+'}⭐ {t.amount}</div>
-            </div>
-          ))}
-        </div>
-      ))}
-
-      <button className="btn-ghost w-full" onClick={() => setHelp(true)}>Contact support</button>
+      <button className="btn-ghost w-full justify-between" onClick={onSettings}>
+        <span>🎨 {t('prefs_button')}</span><span className="text-ash">{lang.toUpperCase()}</span>
+      </button>
+      <button className="btn-ghost w-full" onClick={() => setHelp(true)}>{t('contact_support')}</button>
       {me.support_username && (
         <button className="w-full text-center text-sm text-ash underline" onClick={() => tg?.openTelegramLink(`https://t.me/${me.support_username}`)}>
-          Or message @{me.support_username}
+          {t('or_message', { u: me.support_username })}
         </button>
       )}
 
-      <Sheet open={help} onClose={() => setHelp(false)} title="Contact support">
-        <textarea className="field h-32 resize-none" placeholder="Describe your issue. Include the order number if you have one."
+      <Sheet open={help} onClose={() => setHelp(false)} title={t('contact_support')}>
+        <textarea className="field h-32 resize-none" placeholder={t('support_ph')}
           value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={1500} />
-        <button className="btn mt-3 w-full" disabled={msg.trim().length < 3} onClick={sendHelp}>Send message</button>
+        <button className="btn mt-3 w-full" disabled={msg.trim().length < 3} onClick={sendHelp}>{t('send_message')}</button>
       </Sheet>
     </div>
   )

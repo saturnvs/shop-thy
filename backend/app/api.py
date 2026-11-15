@@ -3,7 +3,6 @@ import html
 import mimetypes
 from pathlib import Path
 
-from aiogram.types import LabeledPrice
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -13,11 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .botinstance import bot, notify_admins
 from .config import settings
 from .db import get_db
-from .models import (Category, Favorite, Order, PointsLedger, Product, PromoCode, Reward, Ticket, Transaction, User,
-                     utcnow)
+from .models import Category, Favorite, Order, Product, Ticket, User
 from .security import RateLimiter, validate_init_data
-from .services import (LIVE, ShopError, create_order, daily_checkin, effective_price, is_new, redeem_reward,
-                       resend_order, upsert_user, validate_promo)
+from .services import LIVE, ShopError, claim_free, deliver_order, is_new, resend_order, upsert_user
 
 router = APIRouter(prefix="/api")
 order_limiter = RateLimiter(settings.orders_per_10min, 600)
@@ -39,12 +36,9 @@ async def auth(authorization: str = Header(default=""), db: AsyncSession = Depen
 
 
 def product_dto(p: Product, favs: set[int], owned: set[int]) -> dict:
-    price, list_price, on_sale = effective_price(p)
     return dict(
         id=p.id, title=p.title, description=p.description, category_id=p.category_id,
-        price=price, original_price=list_price if on_sale else None,
-        discount_percent=round((1 - price / list_price) * 100) if on_sale else 0,
-        is_new=is_new(p), on_sale=on_sale, media_type=p.media_type,
+        is_new=is_new(p), media_type=p.media_type,
         media_url=f"/api/products/{p.id}/media?v={p.media_unique_id}" if p.media_file_id else None,
         favorite=p.id in favs, owned=p.id in owned)
 
@@ -57,10 +51,9 @@ async def _user_sets(db: AsyncSession, uid: int):
 
 @router.get("/me")
 async def me(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
-    n, spent = (await db.execute(select(func.count(Order.id), func.coalesce(func.sum(Order.price_paid), 0))
-                                 .where(Order.user_id == user.id, Order.status.in_(LIVE)))).one()
-    return dict(id=user.id, username=user.username, first_name=user.first_name, points=user.points,
-                orders=n, spent=spent, shop_name=settings.shop_name, support_username=settings.support_username)
+    n = await db.scalar(select(func.count(Order.id)).where(Order.user_id == user.id, Order.status.in_(LIVE)))
+    return dict(id=user.id, username=user.username, first_name=user.first_name,
+                downloads=n or 0, shop_name=settings.shop_name, support_username=settings.support_username)
 
 
 @router.get("/categories")
@@ -105,42 +98,28 @@ async def media(pid: int, db: AsyncSession = Depends(get_db)):
     return FileResponse(path, media_type=mime, headers={"Cache-Control": "public, max-age=604800"})
 
 
-class PromoIn(BaseModel):
-    product_id: int
-    code: str = Field(max_length=40)
-
-
-@router.post("/promo/check")
-async def promo_check(body: PromoIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
-    p = await db.get(Product, body.product_id)
-    if not p or not p.active or p.deleted:
-        raise HTTPException(404, "Product not found.")
-    price, _, _ = effective_price(p)
-    try:
-        pc, final = await validate_promo(db, body.code, user.id, p, price)
-    except ShopError as e:
-        raise HTTPException(400, str(e))
-    return dict(percent=pc.percent, price=final)
-
-
-class OrderIn(BaseModel):
-    product_id: int
-    promo_code: str | None = Field(default=None, max_length=40)
-
-
-@router.post("/orders")
-async def new_order(body: OrderIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+@router.post("/products/{pid}/get")
+async def get_free(pid: int, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    """Free download: sends the product's file to the user's bot chat. No payment involved."""
     if not order_limiter.hit(user.id):
         raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
     try:
-        order, p = await create_order(db, user, body.product_id, body.promo_code)
+        order = await claim_free(db, user, pid)
     except ShopError as e:
         raise HTTPException(400, str(e))
     await db.commit()
-    link = await bot.create_invoice_link(
-        title=p.title[:32], description=(p.description or p.title)[:255], payload=f"order:{order.id}",
-        currency="XTR", prices=[LabeledPrice(label=p.title[:32], amount=order.price_paid)])
-    return dict(order_id=order.id, invoice_link=link, price=order.price_paid)
+    fail = HTTPException(502, "Couldn't send the file. Start the bot chat first, then try again.")
+    if order.status == "paid":
+        if not await deliver_order(bot, order.id):
+            raise fail
+    else:
+        try:
+            await resend_order(bot, db, user.id, order.id)
+        except ShopError as e:
+            raise HTTPException(400, str(e))
+        except Exception:
+            raise fail
+    return dict(order_id=order.id, delivered=True)
 
 
 @router.get("/orders")
@@ -148,8 +127,8 @@ async def my_orders(user: User = Depends(auth), db: AsyncSession = Depends(get_d
     rows = (await db.execute(select(Order, Product.title).join(Product, Product.id == Order.product_id)
                              .where(Order.user_id == user.id, Order.status != "expired")
                              .order_by(Order.id.desc()).limit(100))).all()
-    return [dict(id=o.id, product_id=o.product_id, title=t, price=o.price_paid, status=o.status,
-                 created_at=o.created_at.isoformat(), points=o.points_earned) for o, t in rows]
+    return [dict(id=o.id, product_id=o.product_id, title=t, status=o.status,
+                 created_at=o.created_at.isoformat()) for o, t in rows]
 
 
 @router.get("/orders/{oid}")
@@ -188,52 +167,6 @@ async def toggle_favorite(pid: int, user: User = Depends(auth), db: AsyncSession
         db.add(Favorite(user_id=user.id, product_id=pid))
     await db.commit()
     return {"favorite": not fav}
-
-
-@router.get("/rewards")
-async def rewards(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
-    items = await db.scalars(select(Reward).where(Reward.active).order_by(Reward.cost_points))
-    ledger = await db.scalars(select(PointsLedger).where(PointsLedger.user_id == user.id)
-                              .order_by(PointsLedger.id.desc()).limit(40))
-    now = utcnow()
-    codes = await db.scalars(select(PromoCode).where(PromoCode.owner_user_id == user.id, PromoCode.active,
-                                                     PromoCode.uses < func.coalesce(PromoCode.max_uses, 1),
-                                                     PromoCode.ends_at > now))
-    return dict(
-        points=user.points, points_per_star=settings.points_per_star,
-        checkin_available=not (user.last_checkin and user.last_checkin.date() == now.date()),
-        checkin_points=settings.checkin_points, loyalty_every=settings.loyalty_every_n_orders,
-        loyalty_bonus=settings.loyalty_bonus_points,
-        rewards=[dict(id=r.id, name=r.name, description=r.description, cost=r.cost_points, percent=r.percent) for r in items],
-        ledger=[dict(delta=l.delta, reason=l.reason, at=l.created_at.isoformat()) for l in ledger],
-        codes=[dict(code=c.code, percent=c.percent, expires=c.ends_at.isoformat()) for c in codes])
-
-
-@router.post("/rewards/{rid}/redeem")
-async def redeem(rid: int, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
-    try:
-        code = await redeem_reward(db, user.id, rid)
-    except ShopError as e:
-        raise HTTPException(400, str(e))
-    await db.commit()
-    return {"code": code}
-
-
-@router.post("/checkin")
-async def checkin(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
-    try:
-        pts = await daily_checkin(db, user.id)
-    except ShopError as e:
-        raise HTTPException(400, str(e))
-    await db.commit()
-    return {"points": pts}
-
-
-@router.get("/transactions")
-async def transactions(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
-    rows = await db.scalars(select(Transaction).where(Transaction.user_id == user.id)
-                            .order_by(Transaction.id.desc()).limit(100))
-    return [dict(id=t.id, kind=t.kind, amount=t.amount, order_id=t.order_id, at=t.created_at.isoformat()) for t in rows]
 
 
 class SupportIn(BaseModel):

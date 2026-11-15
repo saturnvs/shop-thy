@@ -97,7 +97,25 @@ async def redeem_reward(s: AsyncSession, user_id: int, reward_id: int) -> str:
     return code
 
 
-# ---------- orders ----------
+# ---------- free downloads ----------
+async def claim_free(s: AsyncSession, user: User, product_id: int) -> Order:
+    """Everything is free: returns the user's order for this product, creating a free one if needed."""
+    p = await s.get(Product, product_id)
+    if not p or not p.active or p.deleted:
+        raise ShopError("This product is not available.")
+    if not p.file_id and not p.delivery_text:
+        raise ShopError("This product is not ready yet.")
+    existing = await s.scalar(select(Order).where(Order.user_id == user.id, Order.product_id == p.id,
+                                                  Order.status.in_(LIVE)).order_by(Order.id.desc()).limit(1))
+    if existing:
+        return existing
+    order = Order(user_id=user.id, product_id=p.id, list_price=0, price_paid=0, status="paid", paid_at=utcnow())
+    s.add(order)
+    await s.flush()
+    return order
+
+
+# ---------- orders (legacy paid flow, no longer reachable from the Mini App) ----------
 async def create_order(s: AsyncSession, user: User, product_id: int, promo_code: str | None):
     p = await s.get(Product, product_id)
     if not p or not p.active or p.deleted:

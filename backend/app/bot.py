@@ -57,25 +57,24 @@ async def start(m: Message, state: FSMContext):
         return await m.answer("Your account is suspended.")
     await m.answer(
         f"🔴 <b>Welcome to {html.escape(settings.shop_name)}</b>\n\n"
-        "Premium digital assets, delivered instantly in this chat.\n"
-        "• Pay securely with Telegram Stars ⭐\n• Earn reward points on every purchase\n"
-        "• Re-download your files anytime from Profile\n\nTap the button below to browse the shop.",
+        "Free digital assets, delivered instantly in this chat.\n"
+        "• Everything is free – tap Get on any item\n"
+        "• Re-download your files anytime from Profile\n\nTap the button below to browse.",
         reply_markup=main_kb())
 
 
 @router.message(Command("help"))
 async def help_cmd(m: Message):
-    await m.answer("/start – open the shop\n/orders – your recent orders\n/support – contact support\n"
-                   "/paysupport – payment & refund help\n/terms – terms of service", reply_markup=main_kb())
+    await m.answer("/start – open the shop\n/orders – your downloads\n/support – contact support\n"
+                   "/terms – terms of service", reply_markup=main_kb())
 
 
 @router.message(Command("terms"))
 async def terms(m: Message):
     await m.answer(f"<b>Terms of service – {html.escape(settings.shop_name)}</b>\n\n"
-                   "• All products are digital goods paid exclusively with Telegram Stars (⭐).\n"
-                   "• Files are delivered automatically in this chat once payment is confirmed.\n"
-                   "• Refunds are handled through /paysupport and returned in Stars.\n"
-                   "• Accounts abusing the shop (fraud, chargeback abuse, resale of keys) may be suspended.")
+                   "• All products are free digital goods.\n"
+                   "• Files are delivered automatically in this chat when you tap Get.\n"
+                   "• Accounts abusing the shop (spam, resale of files) may be suspended.")
 
 
 @router.message(Command("paysupport"))
