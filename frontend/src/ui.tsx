@@ -2,16 +2,22 @@ import { ReactNode } from 'react'
 import { Product, haptic } from './api'
 import { usePrefs } from './prefs'
 
-export function FreeTag() {
-  const { t } = usePrefs()
-  return <span className="price text-sm uppercase tracking-wider">{t('free')}</span>
+export function PriceTag({ price, original, big }: { price: number; original?: number | null; big?: boolean }) {
+  if (price < 1) return null
+  return (
+    <div className="flex items-baseline gap-2">
+      <span className={`price ${big ? 'text-3xl' : 'text-lg'}`}>⭐ {price}</span>
+      {original ? <span className="font-display text-sm text-ash line-through">⭐ {original}</span> : null}
+    </div>
+  )
 }
 
-export function Badges({ p }: { p: Pick<Product, 'is_new'> }) {
+export function Badges({ p }: { p: Pick<Product, 'is_new' | 'on_sale' | 'discount_percent'> }) {
   const { t } = usePrefs()
   return (
     <div className="flex flex-wrap gap-1.5">
       {p.is_new && <span className="rounded-full bg-neon px-2.5 py-0.5 font-display text-xs font-bold text-onaccent shadow-glow-sm">{t('badge_new')}</span>}
+      {p.on_sale && <span className="rounded-full border border-neon bg-void/70 px-2.5 py-0.5 font-display text-xs font-bold text-neon shadow-glow-sm">{t('badge_sale')} -{p.discount_percent}%</span>}
     </div>
   )
 }
@@ -44,7 +50,7 @@ export function ProductCard({ p, onOpen, onFav }: { p: Product; onOpen: () => vo
       </div>
       <div className="space-y-1 p-3">
         <div className="line-clamp-2 min-h-[2.5rem] text-sm font-bold leading-snug">{p.title}</div>
-        <FreeTag />
+        <PriceTag price={p.price} original={p.original_price} />
       </div>
     </div>
   )

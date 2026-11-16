@@ -12,11 +12,12 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton, InlineKeyboardMa
 from sqlalchemy import select
 
 from . import admin
+from .admin import send_order_ticket
 from .botinstance import bot, notify_admins
 from .config import settings
 from .db import Session
 from .models import Order, Product, Ticket, Transaction, User
-from .services import (check_pre_checkout, confirm_payment, deliver_order, upsert_user)
+from .services import (check_pre_checkout, confirm_payment, upsert_user)
 
 log = logging.getLogger("bot")
 router = Router()
@@ -57,24 +58,26 @@ async def start(m: Message, state: FSMContext):
         return await m.answer("Your account is suspended.")
     await m.answer(
         f"🔴 <b>Welcome to {html.escape(settings.shop_name)}</b>\n\n"
-        "Free digital assets, delivered instantly in this chat.\n"
-        "• Everything is free – tap Get on any item\n"
-        "• Re-download your files anytime from Profile\n\nTap the button below to browse.",
+        "Premium digital assets and custom work.\n"
+        "• Pay securely with Telegram Stars ⭐\n"
+        "• After payment our team receives your order and processes it\n"
+        "• You are notified here as soon as it is done\n\nTap the button below to browse the shop.",
         reply_markup=main_kb())
 
 
 @router.message(Command("help"))
 async def help_cmd(m: Message):
-    await m.answer("/start – open the shop\n/orders – your downloads\n/support – contact support\n"
-                   "/terms – terms of service", reply_markup=main_kb())
+    await m.answer("/start – open the shop\n/orders – your orders\n/support – contact support\n"
+                   "/paysupport – payment & refund help\n/terms – terms of service", reply_markup=main_kb())
 
 
 @router.message(Command("terms"))
 async def terms(m: Message):
     await m.answer(f"<b>Terms of service – {html.escape(settings.shop_name)}</b>\n\n"
-                   "• All products are free digital goods.\n"
-                   "• Files are delivered automatically in this chat when you tap Get.\n"
-                   "• Accounts abusing the shop (spam, resale of files) may be suspended.")
+                   "• All products are digital goods or services paid exclusively with Telegram Stars (⭐).\n"
+                   "• After payment your order is sent to our team, who process it and notify you in this chat.\n"
+                   "• Refunds are handled through /paysupport and returned in Stars.\n"
+                   "• Accounts abusing the shop (fraud, spam, resale of files) may be suspended.")
 
 
 @router.message(Command("paysupport"))
@@ -197,7 +200,6 @@ async def successful_payment(m: Message):
             await m.answer("This payment couldn't be matched to an order. Support has been alerted.")
         await notify_admins(f"⚠️ Invalid payment handled: charge <code>{charge}</code>, user {m.from_user.id}, ⭐{sp.total_amount}.")
         return
-    await m.answer(f"🎉 Payment confirmed — thank you! Delivering order #{order.id}…")
-    if not await deliver_order(bot, order.id):
-        await m.answer("⏳ Delivery is delayed. It will be retried automatically within a minute.")
-    await notify_admins(f"💰 New sale: order #{order.id} · ⭐{order.price_paid} · user {m.from_user.id}")
+    await m.answer(f"🎉 Payment confirmed — thank you!\nYour order #{order.id} was sent to our team. "
+                   "We'll process it as soon as possible and notify you here.")
+    await send_order_ticket(order.id)

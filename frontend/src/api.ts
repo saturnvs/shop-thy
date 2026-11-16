@@ -8,15 +8,16 @@ export const tg = window.Telegram?.WebApp
 
 export interface Product {
   id: number; title: string; description: string; category_id: number | null
-  is_new: boolean; media_type: 'photo' | 'video' | null; media_url: string | null
-  favorite: boolean; owned: boolean
+  price: number; original_price: number | null; discount_percent: number; on_sale: boolean
+  is_new: boolean; media_type: 'photo' | 'video' | null; media_url: string | null; deliverable: boolean
+  favorite: boolean; owned: boolean; order_status: string | null
 }
 export interface Category { id: number; name: string }
 export interface Me {
   id: number; username: string | null; first_name: string | null
   downloads: number; shop_name: string; support_username: string
 }
-export interface OrderRow { id: number; product_id: number; title: string; status: string; created_at: string }
+export interface OrderRow { id: number; product_id: number; title: string; price: number; status: string; created_at: string }
 
 export class ApiError extends Error {}
 

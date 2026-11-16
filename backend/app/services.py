@@ -120,8 +120,6 @@ async def create_order(s: AsyncSession, user: User, product_id: int, promo_code:
     p = await s.get(Product, product_id)
     if not p or not p.active or p.deleted:
         raise ShopError("This product is not available.")
-    if not p.file_id and not p.delivery_text:
-        raise ShopError("This product is not ready for sale yet.")
     owned = await s.scalar(select(Order.id).where(Order.user_id == user.id, Order.product_id == p.id,
                                                   Order.status.in_(LIVE)).limit(1))
     if owned:
@@ -130,6 +128,8 @@ async def create_order(s: AsyncSession, user: User, product_id: int, promo_code:
     await s.execute(update(Order).where(Order.user_id == user.id, Order.product_id == p.id,
                                         Order.status == "pending").values(status="expired"))
     price, list_price, _ = effective_price(p)
+    if price < 1:
+        raise ShopError("This product is not for sale yet.")
     promo = None
     if promo_code and promo_code.strip():
         promo, price = await validate_promo(s, promo_code, user.id, p, price)
@@ -232,15 +232,38 @@ async def resend_order(bot: Bot, s: AsyncSession, user_id: int, order_id: int):
     o = await s.get(Order, order_id)
     if not o or o.user_id != user_id or o.status not in ("paid", "delivering", "delivered"):
         raise ShopError("Order not found.")
-    if o.status == "paid":
-        await deliver_order(bot, o.id)
-        return
+    if o.status in ("paid", "delivering"):
+        raise ShopError("Your order is still being processed. An admin will complete it soon.")
     if o.delivery_count >= 20:
         raise ShopError("Download limit reached. Contact support.")
     p = await s.get(Product, o.product_id)
+    if not p.file_id and not p.delivery_text:
+        raise ShopError("This order has no file to send.")
     await _send_product(bot, user_id, p, o.id)
     o.delivery_count += 1
     await s.commit()
+
+
+async def complete_order(bot: Bot, order_id: int, send_file: bool = False) -> Order:
+    """An admin fulfils a paid order by hand; optionally the product's file/text is sent too."""
+    async with Session() as s:
+        o = await s.scalar(select(Order).where(Order.id == order_id).with_for_update())
+        if not o or o.status != "paid":
+            raise ShopError("This order is not waiting for processing.")
+        p = await s.get(Product, o.product_id)
+        if send_file:
+            if not p.file_id and not p.delivery_text:
+                raise ShopError("This product has no file to send.")
+            await _send_product(bot, o.user_id, p, o.id)
+            o.delivery_count += 1
+        o.status, o.delivered_at = "delivered", utcnow()
+        await s.commit()
+    if not send_file:
+        try:
+            await bot.send_message(o.user_id, f"✅ <b>Order #{o.id} is complete!</b>\n{html.escape(p.title)}")
+        except Exception:
+            log.warning("Could not notify user %s about order %s", o.user_id, o.id)
+    return o
 
 
 # ---------- refunds ----------

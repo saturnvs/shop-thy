@@ -68,7 +68,7 @@ export default function Profile({ me, toast, onOpen, onSettings }: { me: Me; toa
               </div>
               <div className="mt-1 flex items-center justify-between text-sm text-ash">
                 <span>#{o.id} · {fmtDate(o.created_at)} · {STATUS[o.status] ? t(STATUS[o.status]) : o.status}</span>
-                {['paid', 'delivered'].includes(o.status) && <button className="btn-ghost" onClick={() => resend(o.id)}>{t('download')}</button>}
+                {o.status === 'delivered' && <button className="btn-ghost" onClick={() => resend(o.id)}>{t('download')}</button>}
               </div>
             </div>
           ))}

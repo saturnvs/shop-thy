@@ -19,7 +19,6 @@ from .botinstance import bot, notify_admins
 from .config import settings
 from .db import Session
 from .models import Order, utcnow
-from .services import deliver_order
 
 
 def setup_logging():
@@ -55,19 +54,14 @@ async def run_polling():
 
 
 async def maintenance_loop():
-    """Every minute: retry stuck deliveries, expire unpaid orders."""
+    """Every minute: expire unpaid orders. Paid orders are fulfilled by an admin (never automatically)."""
     while True:
         try:
             async with Session() as s:
                 await s.execute(update(Order).where(Order.status == "pending",
                                                     Order.created_at < utcnow() - timedelta(minutes=settings.order_ttl_minutes))
                                 .values(status="expired"))
-                ids = list(await s.scalars(select(Order.id).where(Order.status == "paid",
-                                                                  Order.paid_at < utcnow() - timedelta(seconds=20))))
                 await s.commit()
-            for oid in ids:
-                if not await deliver_order(bot, oid):
-                    log.warning("Retry delivery failed for order %s", oid)
         except asyncio.CancelledError:
             raise
         except Exception:

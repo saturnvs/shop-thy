@@ -3,6 +3,7 @@ import html
 import mimetypes
 from pathlib import Path
 
+from aiogram.types import LabeledPrice
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -14,7 +15,7 @@ from .config import settings
 from .db import get_db
 from .models import Category, Favorite, Order, Product, Ticket, User
 from .security import RateLimiter, validate_init_data
-from .services import LIVE, ShopError, claim_free, deliver_order, is_new, resend_order, upsert_user
+from .services import LIVE, ShopError, create_order, effective_price, is_new, resend_order, upsert_user
 
 router = APIRouter(prefix="/api")
 order_limiter = RateLimiter(settings.orders_per_10min, 600)
@@ -35,17 +36,22 @@ async def auth(authorization: str = Header(default=""), db: AsyncSession = Depen
     return user
 
 
-def product_dto(p: Product, favs: set[int], owned: set[int]) -> dict:
+def product_dto(p: Product, favs: set[int], owned: dict[int, str]) -> dict:
+    price, list_price, on_sale = effective_price(p)
     return dict(
         id=p.id, title=p.title, description=p.description, category_id=p.category_id,
-        is_new=is_new(p), media_type=p.media_type,
+        price=price, original_price=list_price if on_sale else None,
+        discount_percent=round((1 - price / list_price) * 100) if on_sale and list_price else 0, on_sale=on_sale,
+        is_new=is_new(p), media_type=p.media_type, deliverable=bool(p.file_id or p.delivery_text),
         media_url=f"/api/products/{p.id}/media?v={p.media_unique_id}" if p.media_file_id else None,
-        favorite=p.id in favs, owned=p.id in owned)
+        favorite=p.id in favs, owned=p.id in owned, order_status=owned.get(p.id))
 
 
 async def _user_sets(db: AsyncSession, uid: int):
     favs = set((await db.scalars(select(Favorite.product_id).where(Favorite.user_id == uid))).all())
-    owned = set((await db.scalars(select(Order.product_id).where(Order.user_id == uid, Order.status.in_(LIVE)))).all())
+    rows = (await db.execute(select(Order.product_id, Order.status).where(Order.user_id == uid, Order.status.in_(LIVE))
+                             .order_by(Order.id))).all()
+    owned = {pid: status for pid, status in rows}  # latest order wins
     return favs, owned
 
 
@@ -98,28 +104,25 @@ async def media(pid: int, db: AsyncSession = Depends(get_db)):
     return FileResponse(path, media_type=mime, headers={"Cache-Control": "public, max-age=604800"})
 
 
-@router.post("/products/{pid}/get")
-async def get_free(pid: int, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
-    """Free download: sends the product's file to the user's bot chat. No payment involved."""
+class OrderIn(BaseModel):
+    product_id: int
+    promo_code: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/orders")
+async def new_order(body: OrderIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    """Creates an order with a server-side price and returns a Telegram Stars invoice link."""
     if not order_limiter.hit(user.id):
         raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
     try:
-        order = await claim_free(db, user, pid)
+        order, p = await create_order(db, user, body.product_id, body.promo_code)
     except ShopError as e:
         raise HTTPException(400, str(e))
     await db.commit()
-    fail = HTTPException(502, "Couldn't send the file. Start the bot chat first, then try again.")
-    if order.status == "paid":
-        if not await deliver_order(bot, order.id):
-            raise fail
-    else:
-        try:
-            await resend_order(bot, db, user.id, order.id)
-        except ShopError as e:
-            raise HTTPException(400, str(e))
-        except Exception:
-            raise fail
-    return dict(order_id=order.id, delivered=True)
+    link = await bot.create_invoice_link(
+        title=p.title[:32], description=(p.description or p.title)[:255], payload=f"order:{order.id}",
+        currency="XTR", prices=[LabeledPrice(label=p.title[:32], amount=order.price_paid)])
+    return dict(order_id=order.id, invoice_link=link, price=order.price_paid)
 
 
 @router.get("/orders")
@@ -127,7 +130,7 @@ async def my_orders(user: User = Depends(auth), db: AsyncSession = Depends(get_d
     rows = (await db.execute(select(Order, Product.title).join(Product, Product.id == Order.product_id)
                              .where(Order.user_id == user.id, Order.status != "expired")
                              .order_by(Order.id.desc()).limit(100))).all()
-    return [dict(id=o.id, product_id=o.product_id, title=t, status=o.status,
+    return [dict(id=o.id, product_id=o.product_id, title=t, price=o.price_paid, status=o.status,
                  created_at=o.created_at.isoformat()) for o, t in rows]
 
 

@@ -16,7 +16,8 @@ from .botinstance import bot
 from .config import settings
 from .db import Session
 from .models import Category, Order, Product, PromoCode, Reward, Ticket, User, utcnow
-from .services import LIVE, ShopError, apply_percent, effective_price, get_stats, refund_order, resend_order
+from .services import (LIVE, ShopError, apply_percent, complete_order, effective_price, get_stats, refund_order,
+                       resend_order)
 
 log = logging.getLogger("admin")
 router = Router()
@@ -45,7 +46,7 @@ class Edit(StatesGroup):
 
 class Form(StatesGroup):
     category = State(); category_rename = State(); promo = State(); reward = State()
-    order_find = State(); user_find = State(); reply = State()
+    order_find = State(); user_find = State(); reply = State(); msg_customer = State()
 
 
 # ---------- helpers ----------
@@ -292,7 +293,7 @@ async def add_start(cb: CallbackQuery, state: FSMContext):
     await state.clear()
     async with Session() as s:
         cats = list(await s.scalars(select(Category).order_by(Category.position, Category.id)))
-    await show(cb, "➕ <b>New product</b>\nStep 1/6 · Pick a category:",
+    await show(cb, "➕ <b>New product</b>\nStep 1/7 · Pick a category:",
                kb(*[[(c.name, f"pr:ac:{c.id}")] for c in cats], [("— None —", "pr:ac:0")], BACK))
 
 
@@ -300,7 +301,7 @@ async def add_start(cb: CallbackQuery, state: FSMContext):
 async def add_category(cb: CallbackQuery, state: FSMContext):
     await state.update_data(category_id=int(cb.data.split(":")[2]) or None)
     await state.set_state(AddProduct.title)
-    await show(cb, "Step 2/6 · Send the product <b>title</b>.")
+    await show(cb, "Step 2/7 · Send the product <b>title</b>.")
 
 
 @router.message(AddProduct.title)
@@ -309,14 +310,25 @@ async def add_title(m: Message, state: FSMContext):
         return await m.answer("Title must be text, 1–120 characters.")
     await state.update_data(title=m.text.strip())
     await state.set_state(AddProduct.desc)
-    await m.answer("Step 3/6 · Send the <b>description</b> (or - for none).")
+    await m.answer("Step 3/7 · Send the <b>description</b> (or - for none).")
 
 
 @router.message(AddProduct.desc)
 async def add_desc(m: Message, state: FSMContext):
     await state.update_data(description="" if (m.text or "-").strip() == "-" else m.text.strip()[:1500])
+    await state.set_state(AddProduct.price)
+    await m.answer("Step 4/7 · Send the <b>price in ⭐ Stars</b> (whole number, e.g. 150).")
+
+
+@router.message(AddProduct.price)
+async def add_price(m: Message, state: FSMContext):
+    try:
+        price = to_int((m.text or "").strip(), 1, 100000)
+    except ValueError as e:
+        return await m.answer(f"⚠️ {e}")
+    await state.update_data(price=price)
     await state.set_state(AddProduct.media)
-    await m.answer("Step 4/6 · Send a <b>photo or video preview</b> (or - to skip).")
+    await m.answer("Step 5/7 · Send a <b>photo or video preview</b> (or - to skip).")
 
 
 @router.message(AddProduct.media)
@@ -327,7 +339,7 @@ async def add_media(m: Message, state: FSMContext):
             return await m.answer("Send a photo/video, or - to skip.")
         await state.update_data(media=med)
     await state.set_state(AddProduct.file)
-    await m.answer("Step 5/6 · Send the <b>file to deliver</b> (as File/Document), or - if you only deliver text.")
+    await m.answer("Step 6/7 · Send a <b>file</b> to attach to the order (as File/Document), or - to skip. You can also fulfil orders by hand.")
 
 
 @router.message(AddProduct.file)
@@ -335,10 +347,10 @@ async def add_file(m: Message, state: FSMContext):
     if (m.text or "").strip() != "-":
         f = extract_file(m)
         if not f:
-            return await m.answer("Send a file, or - for text-only delivery.")
+            return await m.answer("Send a file, or - to skip.")
         await state.update_data(file=f)
     await state.set_state(AddProduct.text)
-    await m.answer("Step 6/6 · Send the <b>delivery text</b> (key, link, instructions) or - for none.")
+    await m.answer("Step 7/7 · Send an optional <b>delivery text</b> (key, link, instructions) or - for none.")
 
 
 @router.message(AddProduct.text)
@@ -346,9 +358,7 @@ async def add_text(m: Message, state: FSMContext):
     d = await state.get_data()
     txt = (m.text or "").strip()
     txt = None if txt in ("", "-") else txt[:3500]
-    if not d.get("file") and not txt:
-        return await m.answer("A product needs a file or a delivery text. Send the text now.")
-    p = Product(category_id=d.get("category_id"), title=d["title"], description=d["description"], price=0,
+    p = Product(category_id=d.get("category_id"), title=d["title"], description=d["description"], price=d["price"],
                 delivery_text=txt)
     if d.get("media"):
         p.media_type, p.media_file_id, p.media_unique_id = d["media"]
@@ -572,6 +582,7 @@ async def reward_add_value(m: Message, state: FSMContext):
 
 
 # ---------- orders ----------
+LABEL = {"paid": "to process", "delivered": "completed"}
 ICON = {"pending": "⏳", "paid": "💳", "delivering": "📤", "delivered": "✅", "refunded": "↩️", "expired": "⌛"}
 
 
@@ -607,12 +618,18 @@ async def order_view(ev, oid: int):
         u = await s.get(User, o.user_id) if o else None
     if not o:
         return await show(ev, "Order not found.", kb(BACK))
-    text = (f"<b>Order #{o.id}</b> {ICON[o.status]} {o.status}\nProduct: {html.escape(p.title)}\n"
+    text = (f"<b>Order #{o.id}</b> {ICON[o.status]} {LABEL.get(o.status, o.status)}\nProduct: {html.escape(p.title)}\n"
             f"Customer: <code>{u.id}</code> @{u.username or '-'}\nPaid: ⭐{o.price_paid} (list ⭐{o.list_price})\n"
             f"Created: {o.created_at:%Y-%m-%d %H:%M} UTC\nCharge: <code>{o.charge_id or '-'}</code>\nDeliveries: {o.delivery_count}")
     rows = []
+    if o.status == "paid":
+        rows.append([("✅ Mark as done", f"od:ok:{o.id}")])
+        if p.file_id or p.delivery_text:
+            rows.append([("📤 Send file & done", f"od:sf:{o.id}")])
     if o.status in LIVE:
-        rows.append([("↩️ Refund", f"od:rf:{o.id}"), ("📤 Re-send", f"od:rs:{o.id}")])
+        rows.append([("💬 Message customer", f"od:msg:{o.id}"), ("↩️ Refund", f"od:rf:{o.id}")])
+    if o.status == "delivered" and (p.file_id or p.delivery_text):
+        rows.append([("📤 Re-send file", f"od:rs:{o.id}")])
     rows.append([("👤 Customer", f"us:v:{u.id}"), ("⬅️ Orders", "od:l:0")])
     await show(ev, text, kb(*rows))
 
@@ -669,6 +686,68 @@ async def order_find_value(m: Message, state: FSMContext):
     if t.isdigit():
         return await orders_page(m, 0, int(t))
     await m.answer("Not understood. Use #123 or a numeric Telegram ID.")
+
+
+async def send_order_ticket(oid: int):
+    """After a confirmed payment every admin receives a ticket to fulfil the order by hand."""
+    async with Session() as s:
+        o = await s.get(Order, oid)
+        p = await s.get(Product, o.product_id)
+        u = await s.get(User, o.user_id)
+        promo = await s.get(PromoCode, o.promo_id) if o.promo_id else None
+    name = " ".join(x for x in (u.first_name, u.last_name) if x) or "-"
+    text = (f"🧾 <b>New order #{o.id}</b> · to process\n\n📦 {html.escape(p.title)}\n"
+            f"💰 ⭐{o.price_paid}" + (f" (code {promo.code})" if promo else "") + "\n"
+            f"👤 {html.escape(name)} · @{u.username or '-'} · <code>{u.id}</code>\n"
+            f'💬 <a href="tg://user?id={u.id}">Open chat</a>\n🕒 {o.paid_at:%Y-%m-%d %H:%M} UTC')
+    rows = [[("✅ Mark as done", f"od:ok:{o.id}")]]
+    if p.file_id or p.delivery_text:
+        rows.append([("📤 Send file & done", f"od:sf:{o.id}")])
+    rows.append([("💬 Message customer", f"od:msg:{o.id}"), ("↩️ Refund", f"od:rf:{o.id}")])
+    for aid in settings.admin_id_list:
+        try:
+            await bot.send_message(aid, text, reply_markup=kb(*rows))
+        except Exception:
+            log.warning("Could not send the order ticket to admin %s", aid)
+
+
+@router.callback_query(F.data.regexp(r"^od:(ok|sf):\d+$"))
+async def order_complete(cb: CallbackQuery):
+    _, act, oid = cb.data.split(":")
+    try:
+        await complete_order(bot, int(oid), send_file=(act == "sf"))
+    except ShopError as e:
+        return await cb.answer(str(e), show_alert=True)
+    except Exception as e:
+        log.exception("complete_order failed")
+        return await cb.answer(f"Failed: {e}"[:190], show_alert=True)
+    await cb.answer("Done. The customer was notified.")
+    try:
+        await cb.message.edit_text(f"{cb.message.html_text}\n\n✅ <b>Completed</b> by {html.escape(cb.from_user.full_name)}",
+                                   reply_markup=kb([("↩️ Refund", f"od:rf:{oid}")]))
+    except TelegramBadRequest:
+        pass
+
+
+@router.callback_query(F.data.regexp(r"^od:msg:\d+$"))
+async def order_message_start(cb: CallbackQuery, state: FSMContext):
+    await state.set_state(Form.msg_customer)
+    await state.update_data(oid=int(cb.data.split(":")[2]))
+    await cb.answer()
+    await cb.message.answer("Send the message for the customer (/cancel to abort).")
+
+
+@router.message(Form.msg_customer)
+async def order_message_send(m: Message, state: FSMContext):
+    d = await state.get_data()
+    async with Session() as s:
+        o = await s.get(Order, d["oid"])
+    await state.clear()
+    try:
+        await bot.send_message(o.user_id, f"💬 <b>About your order #{o.id}</b>\n\n{html.escape(m.text or '')}")
+        await m.answer("✅ Message sent.")
+    except Exception:
+        await m.answer("⚠️ Couldn't reach the customer (they may have blocked the bot).")
 
 
 # ---------- users ----------
