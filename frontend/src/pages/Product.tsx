@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Product, api, haptic, tg } from '../api'
+import { Product, api, fmtDate, haptic, tg } from '../api'
 import { Badges, Media, PriceTag, Skeleton } from '../ui'
 import { usePrefs } from '../prefs'
 
@@ -62,8 +62,17 @@ export default function ProductPage({ id, toast, onChanged }: { id: number; toas
       </div>
       {p.description && <p className="whitespace-pre-line text-[15px] leading-relaxed text-bone/85">{p.description}</p>}
 
+      {p.availability === 'ok' && p.stock_left !== null && <p className="text-sm font-semibold text-neon">{t('units_left', { n: p.stock_left })}</p>}
+      {p.availability === 'ok' && p.available_until && <p className="text-sm text-ash">{t('ends_on', { date: fmtDate(p.available_until) })}</p>}
+
       {p.price < 1 ? (
         <button className="btn w-full text-lg" disabled>{t('not_for_sale')}</button>
+      ) : !p.owned && p.availability === 'sold_out' ? (
+        <button className="btn w-full text-lg" disabled>{t('sold_out')}</button>
+      ) : !p.owned && p.availability === 'ended' ? (
+        <button className="btn w-full text-lg" disabled>{t('unavailable')}</button>
+      ) : !p.owned && p.availability === 'soon' ? (
+        <button className="btn w-full text-lg" disabled>{p.available_from ? t('starts_on', { date: fmtDate(p.available_from) }) : t('unavailable')}</button>
       ) : inProgress ? (
         <button className="btn w-full text-lg" disabled>{t('order_in_progress')}</button>
       ) : p.owned ? (

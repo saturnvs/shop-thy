@@ -16,8 +16,8 @@ from .botinstance import bot
 from .config import settings
 from .db import Session
 from .models import Category, Order, Product, PromoCode, Reward, Ticket, User, utcnow
-from .services import (LIVE, ShopError, apply_percent, complete_order, effective_price, get_stats, refund_order,
-                       resend_order)
+from .services import (LIVE, ShopError, apply_percent, availability, complete_order, effective_price, get_stats,
+                       refund_order, resend_order, units_taken)
 
 log = logging.getLogger("admin")
 router = Router()
@@ -149,9 +149,17 @@ async def product_view(ev, pid: int):
     async with Session() as s:
         p = await s.get(Product, pid)
         cat = await s.get(Category, p.category_id) if p and p.category_id else None
+        taken = (await units_taken(s, [pid])).get(pid, 0) if p else 0
     if not p or p.deleted:
         return await show(ev, "Product not found.", kb(BACK))
+    state, left = availability(p, taken)
+    window = f"{p.available_from:%Y-%m-%d} → " if p.available_from else "→ "
+    window += f"{p.available_until:%Y-%m-%d}" if p.available_until else "no end"
     text = (f"<b>#{p.id} {html.escape(p.title)}</b>\n{'🟢 Active' if p.active else '⚪ Disabled'}\n"
+            f"Price: {price_text(p)}\n"
+            f"Units: {'unlimited' if left is None else f'{left} left ({taken} sold)'}"
+            f" · Dates: {window if (p.available_from or p.available_until) else 'always'}"
+            f"{'' if state == 'ok' else f' · ⛔ {state}'}\n"
             f"Category: {html.escape(cat.name) if cat else '—'}\n"
             f"Media: {p.media_type or '—'} · File: {html.escape(p.file_name) if p.file_id else '—'} · "
             f"Text: {'yes' if p.delivery_text else '—'}\n\n{html.escape((p.description or '')[:600])}")
@@ -160,7 +168,9 @@ async def product_view(ev, pid: int):
         [("🔴 Disable" if p.active else "🟢 Enable", f"pr:t:{i}"), ("🗑 Delete", f"pr:d:{i}")],
         [("✏️ Title", f"pr:e:{i}:title"), ("📝 Description", f"pr:e:{i}:description")],
         [("🗂 Category", f"pr:e:{i}:category"), ("🖼 Media", f"pr:e:{i}:media"), ("📎 File", f"pr:e:{i}:file")],
-        [("💬 Delivery text", f"pr:e:{i}:text")],
+        [("💬 Delivery text", f"pr:e:{i}:text"), ("⭐ Price", f"pr:e:{i}:price")],
+        [("🏷 Set sale", f"pr:e:{i}:sale"), ("❌ Clear sale", f"pr:cs:{i}")],
+        [("📦 Stock", f"pr:e:{i}:stock"), ("🗓 Dates", f"pr:e:{i}:window")],
         [("⬅️ Products", "pr:l:0")]))
 
 
@@ -199,6 +209,11 @@ PROMPTS = {
     "price": "Send the new price in ⭐ (whole number).", "media": "Send a photo or video preview (or - to remove).",
     "file": "Send the file to deliver. Send it as a <b>File/Document</b> so quality isn't compressed.",
     "text": "Send the text delivered with the product, e.g. a key or link (or - to clear).",
+    "stock": "How many units are available from now on? Send a number (e.g. <code>20</code>) or <code>-</code> for "
+             "<b>unlimited</b>. Sold units are not counted again.",
+    "window": "Send the availability dates (UTC, YYYY-MM-DD): <code>START END</code>, e.g. "
+              "<code>2026-12-01 2026-12-31</code>. Use <code>-</code> to skip one side "
+              "(<code>- 2026-12-31</code> = only an end date) or <code>-</code> alone to remove the limits.",
     "sale": "Send the sale: <code>20%</code> or a price like <code>150</code>.\nOptional: days <code>20% 7</code> or dates "
             "<code>20% 2026-12-01 2026-12-31</code>.",
 }
@@ -260,11 +275,32 @@ async def prod_edit_value(m: Message, state: FSMContext):
                 p.file_kind, p.file_id, p.file_name = f
             elif field == "sale":
                 parse_sale(p, txt)
+            elif field == "stock":
+                if txt == "-":
+                    p.stock = None
+                else:  # "N units from now on" = already sold/reserved units + N
+                    p.stock = (await units_taken(s, [p.id])).get(p.id, 0) + to_int(txt, 0, 10**6)
+            elif field == "window":
+                parse_window(p, txt)
             await s.commit()
     except ValueError as e:
         return await m.answer(f"⚠️ {e}\nTry again or /cancel.")
     await state.clear()
     await m.answer("✅ Saved.", reply_markup=kb([("⬅️ Product", f"pr:v:{d['pid']}")]))
+
+
+def parse_window(p: Product, txt: str):
+    if txt == "-":
+        p.available_from = p.available_until = None
+        return
+    parts = txt.split()
+    if len(parts) != 2:
+        raise ValueError("Send START END, e.g. 2026-12-01 2026-12-31 (use - to skip one side, or - alone to remove).")
+    start = None if parts[0] == "-" else to_date(parts[0])
+    end = None if parts[1] == "-" else to_date(parts[1], end=True)
+    if start and end and end < start:
+        raise ValueError("The end date must be after the start date.")
+    p.available_from, p.available_until = start, end
 
 
 def parse_sale(p: Product, txt: str):
@@ -696,8 +732,13 @@ async def send_order_ticket(oid: int):
         u = await s.get(User, o.user_id)
         promo = await s.get(PromoCode, o.promo_id) if o.promo_id else None
     name = " ".join(x for x in (u.first_name, u.last_name) if x) or "-"
+    units = ""
+    if p.stock is not None:
+        async with Session() as s2:
+            left = max(0, p.stock - (await units_taken(s2, [p.id])).get(p.id, 0))
+        units = f"\n📦 Units left: {left}" + (" ⚠️ SOLD OUT" if left == 0 else "")
     text = (f"🧾 <b>New order #{o.id}</b> · to process\n\n📦 {html.escape(p.title)}\n"
-            f"💰 ⭐{o.price_paid}" + (f" (code {promo.code})" if promo else "") + "\n"
+            f"💰 ⭐{o.price_paid}" + (f" (code {promo.code})" if promo else "") + units + "\n"
             f"👤 {html.escape(name)} · @{u.username or '-'} · <code>{u.id}</code>\n"
             f'💬 <a href="tg://user?id={u.id}">Open chat</a>\n🕒 {o.paid_at:%Y-%m-%d %H:%M} UTC')
     rows = [[("✅ Mark as done", f"od:ok:{o.id}")]]

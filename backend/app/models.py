@@ -55,6 +55,10 @@ class Product(Base):
     file_kind: Mapped[Optional[str]] = mapped_column(String(16))       # document | video | audio | photo
     file_name: Mapped[Optional[str]] = mapped_column(String(256))
     delivery_text: Mapped[Optional[str]] = mapped_column(Text)         # key / link / instructions
+    # Availability: NULL = unlimited (default). stock = total units for sale, dates are UTC.
+    stock: Mapped[Optional[int]] = mapped_column(Integer)
+    available_from: Mapped[Optional[datetime]] = mapped_column(TZ)
+    available_until: Mapped[Optional[datetime]] = mapped_column(TZ)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(TZ, default=utcnow)

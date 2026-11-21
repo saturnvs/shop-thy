@@ -12,10 +12,13 @@ export function PriceTag({ price, original, big }: { price: number; original?: n
   )
 }
 
-export function Badges({ p }: { p: Pick<Product, 'is_new' | 'on_sale' | 'discount_percent'> }) {
+export function Badges({ p }: { p: Pick<Product, 'is_new' | 'on_sale' | 'discount_percent' | 'availability' | 'stock_left'> }) {
   const { t } = usePrefs()
   return (
     <div className="flex flex-wrap gap-1.5">
+      {p.availability === 'sold_out' && <span className="rounded-full bg-void/80 px-2.5 py-0.5 font-display text-xs font-bold text-bone">{t('badge_sold_out')}</span>}
+      {p.availability === 'ended' && <span className="rounded-full bg-void/80 px-2.5 py-0.5 font-display text-xs font-bold text-bone">{t('badge_ended')}</span>}
+      {p.availability === 'ok' && p.stock_left !== null && p.stock_left <= 5 && <span className="rounded-full border border-neon bg-void/70 px-2.5 py-0.5 font-display text-xs font-bold text-neon">{t('badge_left', { n: p.stock_left })}</span>}
       {p.is_new && <span className="rounded-full bg-neon px-2.5 py-0.5 font-display text-xs font-bold text-onaccent shadow-glow-sm">{t('badge_new')}</span>}
       {p.on_sale && <span className="rounded-full border border-neon bg-void/70 px-2.5 py-0.5 font-display text-xs font-bold text-neon shadow-glow-sm">{t('badge_sale')} -{p.discount_percent}%</span>}
     </div>

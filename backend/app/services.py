@@ -5,7 +5,7 @@ import secrets
 from datetime import timedelta
 
 from aiogram import Bot
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import settings
@@ -29,6 +29,32 @@ def effective_price(p: Product, now=None) -> tuple[int, int, bool]:
             and (p.sale_ends_at is None or now <= p.sale_ends_at)):
         return p.sale_price, p.price, True
     return p.price, p.price, False
+
+
+def availability(p: Product, taken: int = 0, now=None) -> tuple[str, int | None]:
+    """('ok'|'soon'|'ended'|'sold_out', units_left). Everything is unlimited unless a stock or dates are set."""
+    now = now or utcnow()
+    left = None if p.stock is None else max(0, p.stock - taken)
+    if p.available_from and now < p.available_from:
+        return "soon", left
+    if p.available_until and now > p.available_until:
+        return "ended", left
+    if left is not None and left <= 0:
+        return "sold_out", left
+    return "ok", left
+
+
+async def units_taken(s: AsyncSession, product_ids: list[int]) -> dict[int, int]:
+    """Units sold or reserved (paid/completed orders + unpaid orders still inside their payment window)."""
+    if not product_ids:
+        return {}
+    cutoff = utcnow() - timedelta(minutes=settings.order_ttl_minutes)
+    rows = await s.execute(
+        select(Order.product_id, func.count(Order.id)).where(
+            Order.product_id.in_(product_ids),
+            or_(Order.status.in_(LIVE), and_(Order.status == "pending", Order.created_at > cutoff)))
+        .group_by(Order.product_id))
+    return {pid: n for pid, n in rows}
 
 
 def is_new(p: Product, now=None) -> bool:
@@ -117,7 +143,8 @@ async def claim_free(s: AsyncSession, user: User, product_id: int) -> Order:
 
 # ---------- orders (legacy paid flow, no longer reachable from the Mini App) ----------
 async def create_order(s: AsyncSession, user: User, product_id: int, promo_code: str | None):
-    p = await s.get(Product, product_id)
+    # lock the product row so two buyers can't take the last unit at the same time
+    p = await s.scalar(select(Product).where(Product.id == product_id).with_for_update())
     if not p or not p.active or p.deleted:
         raise ShopError("This product is not available.")
     owned = await s.scalar(select(Order.id).where(Order.user_id == user.id, Order.product_id == p.id,
@@ -130,6 +157,10 @@ async def create_order(s: AsyncSession, user: User, product_id: int, promo_code:
     price, list_price, _ = effective_price(p)
     if price < 1:
         raise ShopError("This product is not for sale yet.")
+    state, _ = availability(p, (await units_taken(s, [p.id])).get(p.id, 0))
+    if state != "ok":
+        raise ShopError({"soon": "This product is not on sale yet.", "ended": "This product is no longer available.",
+                         "sold_out": "This product is sold out."}[state])
     promo = None
     if promo_code and promo_code.strip():
         promo, price = await validate_promo(s, promo_code, user.id, p, price)
@@ -153,6 +184,8 @@ async def check_pre_checkout(s: AsyncSession, order_id: int, user_id: int, amoun
         return "This invoice expired. Please start a new order."
     p = await s.get(Product, o.product_id)
     if not p or not p.active or p.deleted:
+        return "This product is no longer available."
+    if p.available_until and utcnow() > p.available_until:
         return "This product is no longer available."
     if o.promo_id:
         pc = await s.get(PromoCode, o.promo_id)

@@ -11,6 +11,8 @@ export interface Product {
   price: number; original_price: number | null; discount_percent: number; on_sale: boolean
   is_new: boolean; media_type: 'photo' | 'video' | null; media_url: string | null; deliverable: boolean
   favorite: boolean; owned: boolean; order_status: string | null
+  availability: 'ok' | 'soon' | 'ended' | 'sold_out'; stock_left: number | null
+  available_from: string | null; available_until: string | null
 }
 export interface Category { id: number; name: string }
 export interface Me {

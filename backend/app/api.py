@@ -15,7 +15,8 @@ from .config import settings
 from .db import get_db
 from .models import Category, Favorite, Order, Product, Ticket, User
 from .security import RateLimiter, validate_init_data
-from .services import LIVE, ShopError, create_order, effective_price, is_new, resend_order, upsert_user
+from .services import (LIVE, ShopError, availability, create_order, effective_price, is_new, resend_order, units_taken,
+                       upsert_user)
 
 router = APIRouter(prefix="/api")
 order_limiter = RateLimiter(settings.orders_per_10min, 600)
@@ -36,15 +37,25 @@ async def auth(authorization: str = Header(default=""), db: AsyncSession = Depen
     return user
 
 
-def product_dto(p: Product, favs: set[int], owned: dict[int, str]) -> dict:
+def product_dto(p: Product, favs: set[int], owned: dict[int, str], taken: int = 0) -> dict:
     price, list_price, on_sale = effective_price(p)
+    state, left = availability(p, taken)
     return dict(
         id=p.id, title=p.title, description=p.description, category_id=p.category_id,
         price=price, original_price=list_price if on_sale else None,
         discount_percent=round((1 - price / list_price) * 100) if on_sale and list_price else 0, on_sale=on_sale,
         is_new=is_new(p), media_type=p.media_type, deliverable=bool(p.file_id or p.delivery_text),
         media_url=f"/api/products/{p.id}/media?v={p.media_unique_id}" if p.media_file_id else None,
-        favorite=p.id in favs, owned=p.id in owned, order_status=owned.get(p.id))
+        favorite=p.id in favs, owned=p.id in owned, order_status=owned.get(p.id),
+        availability=state, stock_left=left,
+        available_from=p.available_from.isoformat() if p.available_from else None,
+        available_until=p.available_until.isoformat() if p.available_until else None)
+
+
+async def _dtos(db: AsyncSession, rows, uid: int) -> list[dict]:
+    favs, owned = await _user_sets(db, uid)
+    taken = await units_taken(db, [p.id for p in rows if p.stock is not None])
+    return [product_dto(p, favs, owned, taken.get(p.id, 0)) for p in rows]
 
 
 async def _user_sets(db: AsyncSession, uid: int):
@@ -77,8 +88,7 @@ async def products(category: int | None = None, q: str | None = None, user: User
     if q:
         stmt = stmt.where(Product.title.ilike(f"%{q.strip()[:60]}%"))
     rows = (await db.scalars(stmt.order_by(Product.created_at.desc()).limit(200))).all()
-    favs, owned = await _user_sets(db, user.id)
-    return [product_dto(p, favs, owned) for p in rows]
+    return await _dtos(db, rows, user.id)
 
 
 @router.get("/products/{pid}")
@@ -86,8 +96,7 @@ async def product(pid: int, user: User = Depends(auth), db: AsyncSession = Depen
     p = await db.get(Product, pid)
     if not p or not p.active or p.deleted:
         raise HTTPException(404, "Product not found.")
-    favs, owned = await _user_sets(db, user.id)
-    return product_dto(p, favs, owned)
+    return (await _dtos(db, [p], user.id))[0]
 
 
 @router.get("/products/{pid}/media")
@@ -157,8 +166,7 @@ async def resend(oid: int, user: User = Depends(auth), db: AsyncSession = Depend
 async def favorites(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
     rows = (await db.scalars(select(Product).join(Favorite, Favorite.product_id == Product.id)
                              .where(Favorite.user_id == user.id, Product.active, ~Product.deleted))).all()
-    favs, owned = await _user_sets(db, user.id)
-    return [product_dto(p, favs, owned) for p in rows]
+    return await _dtos(db, rows, user.id)
 
 
 @router.post("/favorites/{pid}")
