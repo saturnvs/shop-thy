@@ -8,15 +8,18 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .botinstance import bot, notify_admins
 from .config import settings
 from .db import get_db
-from .models import Category, Favorite, Order, Product, Ticket, User
+from . import loyalty
+from .models import Category, Favorite, Order, PointsLedger, Product, Reward, Ticket, User
+from .rules import referral_link
 from .security import RateLimiter, validate_init_data
 from .services import (LIVE, ShopError, availability, create_order, effective_price, is_new, resend_order, units_taken,
-                       upsert_user)
+                       redeem_reward, upsert_user, validate_promo)
 
 router = APIRouter(prefix="/api")
 order_limiter = RateLimiter(settings.orders_per_10min, 600)
@@ -70,7 +73,7 @@ async def _user_sets(db: AsyncSession, uid: int):
 async def me(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
     n = await db.scalar(select(func.count(Order.id)).where(Order.user_id == user.id, Order.status.in_(LIVE)))
     return dict(id=user.id, username=user.username, first_name=user.first_name,
-                downloads=n or 0, shop_name=settings.shop_name, support_username=settings.support_username)
+                downloads=n or 0, points=user.points, shop_name=settings.shop_name, support_username=settings.support_username)
 
 
 @router.get("/categories")
@@ -199,3 +202,107 @@ async def support(body: SupportIn, user: User = Depends(auth), db: AsyncSession 
         except Exception:
             pass
     return {"ticket": t.id}
+
+
+# ====================== loyalty points, Lucky Wheel, referrals, promo codes ======================
+loyalty_limiter = RateLimiter(30, 60)
+RequestId = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class RequestIn(BaseModel):
+    request_id: str = RequestId   # client-generated UUID: a retried request can never be applied twice
+
+
+async def _commit_or_400(db: AsyncSession, work):
+    """Runs one loyalty operation as a single transaction."""
+    try:
+        result = await work()
+        await db.commit()
+        return result
+    except ShopError as e:
+        await db.rollback()
+        raise HTTPException(400, str(e))
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409, "Something went wrong. Please try again.")
+
+
+@router.get("/points")
+async def points(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    rows = await db.scalars(select(PointsLedger).where(PointsLedger.user_id == user.id).order_by(PointsLedger.id.desc()).limit(100))
+    return dict(balance=user.points, per_star=settings.points_per_star, bonus_spins=settings.bonus_spins_per_order,
+                history=[dict(delta=r.delta, kind=r.kind, reason=r.reason, ref=r.ref, balance=r.balance_after, at=r.created_at.isoformat()) for r in rows])
+
+
+@router.get("/rewards")
+async def rewards(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    items = await db.scalars(select(Reward).where(Reward.active).order_by(Reward.cost_points))
+    return dict(balance=user.points, rewards=[dict(id=r.id, name=r.name, description=r.description, cost=r.cost_points, percent=r.percent) for r in items])
+
+
+@router.post("/rewards/{rid}/redeem")
+async def redeem(rid: int, body: RequestIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    if not loyalty_limiter.hit(user.id):
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+    code = await _commit_or_400(db, lambda: redeem_reward(db, user.id, rid, body.request_id))
+    return dict(code=code)
+
+
+@router.get("/wheel")
+async def wheel(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    return await loyalty.wheel_state(db, user)
+
+
+@router.post("/wheel/spin")
+async def wheel_spin(body: RequestIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    if not loyalty_limiter.hit(user.id):
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+    return await _commit_or_400(db, lambda: loyalty.spin(db, user.id, body.request_id))
+
+
+@router.post("/wheel/buy-spin")
+async def wheel_buy(body: RequestIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    if not loyalty_limiter.hit(user.id):
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+    return await _commit_or_400(db, lambda: loyalty.buy_spin(db, user.id, body.request_id))
+
+
+_bot_username: str | None = None
+
+
+async def _username() -> str:
+    global _bot_username
+    if settings.bot_username:
+        return settings.bot_username
+    if not _bot_username:
+        _bot_username = (await bot.get_me()).username or ""
+    return _bot_username
+
+
+@router.get("/referral")
+async def referral(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    stats = await loyalty.referral_stats(db, user.id)
+    return dict(link=referral_link(await _username(), user.id), **stats)
+
+
+@router.get("/promos")
+async def promos(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    return await loyalty.promos_for_user(db, user.id)
+
+
+class PromoCheckIn(BaseModel):
+    product_id: int
+    code: str = Field(max_length=40)
+
+
+@router.post("/promo/check")
+async def promo_check(body: PromoCheckIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    p = await db.get(Product, body.product_id)
+    if not p or not p.active or p.deleted:
+        raise HTTPException(404, "Product not found.")
+    price, _, _ = effective_price(p)
+    try:
+        pc, final = await validate_promo(db, body.code, user.id, p, price)
+    except ShopError as e:
+        raise HTTPException(400, str(e))
+    return dict(percent=pc.percent, price=final)

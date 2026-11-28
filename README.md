@@ -140,3 +140,16 @@ Telegram requires HTTPS for Mini Apps: expose the dev server with a tunnel (e.g.
 * Migration `0001` is a snapshot of the v1 schema; use `alembic revision --autogenerate` for later changes.
 * Single app instance (long polling). For several replicas, switch to webhooks.
 * Telegram bots can download files up to 20 MB for previews; delivered files can be larger because they are re-sent by file_id.
+
+## Loyalty points, Lucky Wheel, referrals and promo codes
+
+* **Points**: earned on paid orders (`POINTS_PER_STAR`), loyalty bonus, wheel prizes and referrals. Every change is a row in `points_ledger`
+  (unique per `kind` + `ref`, so a reward can't be granted twice) and a balance can never go below 0 (DB check + server validation).
+* **Lucky Wheel** (tab *Wheel*): 1 free spin per UTC day, extra spins bought with points (`SPIN_COST_POINTS`) or granted after an order
+  (`BONUS_SPINS_PER_ORDER`). The prize is drawn on the server with a CSPRNG; a retried request returns the same result. Prizes and
+  probabilities (weights) are editable in `/admin -> Lucky Wheel`. Discount prizes create a personal single-use code (valid `WHEEL_CODE_DAYS`).
+* **Referrals**: link `https://t.me/BOT_USERNAME?start=REF_<user id>`. Valid only for a brand-new user, never yourself, one referrer per user.
+  The friend gets welcome points; the referrer is rewarded when the friend's **first order is completed** (marked done in `/admin`).
+* **Promo codes** (tab *Promos*): codes created in `/admin -> Promo codes` are hidden from customers unless you add `public`
+  (e.g. `VIP20 20 100 2026-12-31 - public peruser=1`) or press *Show in app*. Personal codes (wheel / rewards) always show to their owner.
+* Database: run `alembic upgrade head` (migration `0003`, non-destructive; seeds the 8 default wheel prizes once).

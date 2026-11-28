@@ -3,7 +3,7 @@ import html
 import logging
 
 from aiogram import Dispatcher, F, Router
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -12,6 +12,8 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton, InlineKeyboardMa
 from sqlalchemy import select
 
 from . import admin
+from . import loyalty
+from .rules import parse_ref
 from .admin import send_order_ticket
 from .botinstance import bot, notify_admins
 from .config import settings
@@ -41,21 +43,44 @@ def ticket_keyboard(ticket_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="💬 Reply", callback_data=f"tk:{ticket_id}")]])
 
 
-async def _ensure_user(m: Message | CallbackQuery) -> User:
+async def _ensure_user_ex(m: Message | CallbackQuery) -> tuple[User, bool]:
+    """Returns (user, created_now). created_now is what makes a referral valid."""
     f = m.from_user
     async with Session() as s:
+        existed = await s.get(User, f.id) is not None
         u = await upsert_user(s, dict(id=f.id, username=f.username, first_name=f.first_name,
                                       last_name=f.last_name, language_code=f.language_code))
         await s.commit()
-    return u
+    return u, not existed
+
+
+async def _ensure_user(m: Message | CallbackQuery) -> User:
+    return (await _ensure_user_ex(m))[0]
 
 
 @router.message(CommandStart())
-async def start(m: Message, state: FSMContext):
+async def start(m: Message, state: FSMContext, command: CommandObject):
     await state.clear()
-    u = await _ensure_user(m)
+    u, created = await _ensure_user_ex(m)
     if u.is_banned:
         return await m.answer("Your account is suspended.")
+    referrer_id = parse_ref(command.args)
+    if referrer_id:
+        try:
+            async with Session() as s:
+                ok = await loyalty.register_referral(s, referrer_id, u.id, created)
+                await s.commit()
+        except Exception:
+            log.exception("referral registration failed")
+            ok = False
+        if ok:
+            if settings.referral_welcome_points > 0:
+                await m.answer(f"🎁 Welcome! You received <b>{settings.referral_welcome_points} bonus points</b> for joining through a friend's link.")
+            try:
+                await bot.send_message(referrer_id, f"🎉 {html.escape(m.from_user.first_name or 'A friend')} joined with your link! "
+                                                    f"You'll earn {settings.referral_reward_points} points after their first completed order.")
+            except Exception:
+                pass
     await m.answer(
         f"🔴 <b>Welcome to {html.escape(settings.shop_name)}</b>\n\n"
         "Premium digital assets and custom work.\n"

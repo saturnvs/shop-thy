@@ -30,6 +30,14 @@ class Settings(BaseSettings):
     checkin_points: int = 5
     loyalty_every_n_orders: int = 5
     loyalty_bonus_points: int = 50
+    # Lucky wheel & referrals (all tunable from .env)
+    spin_cost_points: int = 50           # price of an extra spin, in loyalty points
+    bonus_spins_per_order: int = 1       # bonus spins granted after every paid order (0 = off)
+    wheel_code_days: int = 14            # validity of discount codes won on the wheel
+    referral_welcome_points: int = 20    # given to the invited user (0 = off)
+    referral_reward_points: int = 100    # given to the referrer after the friend's first completed order
+    referral_min_stars: int = 1          # minimum order size (in Stars) for a referral reward
+    bot_username: str = ""               # optional; fetched from Telegram automatically if empty
     new_badge_days: int = 7
 
     @field_validator("database_url", mode="after")

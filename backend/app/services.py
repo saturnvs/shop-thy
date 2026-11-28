@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import settings
 from .db import Session
+from .rules import apply_delta
 from .models import (Category, Order, PointsLedger, Product, PromoCode, Reward, Transaction, User, utcnow)
 
 log = logging.getLogger("shop")
@@ -78,6 +79,11 @@ async def validate_promo(s: AsyncSession, code: str, user_id: int, product: Prod
         raise ShopError("This code has reached its usage limit.")
     if pc.product_id and pc.product_id != product.id:
         raise ShopError("This code doesn't apply to this product.")
+    if pc.max_uses_per_user is not None:
+        used = await s.scalar(select(func.count()).select_from(Order).where(
+            Order.user_id == user_id, Order.promo_id == pc.id, Order.status.in_(LIVE)))
+        if (used or 0) >= pc.max_uses_per_user:
+            raise ShopError("You already used this code.")
     return pc, apply_percent(price, pc.percent)
 
 
@@ -94,9 +100,24 @@ async def upsert_user(s: AsyncSession, data: dict) -> User:
     return u
 
 
-async def add_points(s: AsyncSession, user: User, delta: int, reason: str):
-    user.points = max(0, (user.points or 0) + delta)
-    s.add(PointsLedger(user_id=user.id, delta=delta, reason=reason))
+async def add_points(s: AsyncSession, user: User, delta: int, reason: str, kind: str = "misc",
+                     ref: str | None = None, clamp: bool = False) -> PointsLedger | None:
+    """The only place a points balance changes (the caller must hold the user's row lock).
+    Never goes negative (ShopError, or clamped to 0 when clamp=True). Returns the ledger row,
+    or None when this (kind, ref) reward was already granted -> rewards can't be duplicated."""
+    if ref is not None and await s.scalar(select(PointsLedger.id).where(
+            PointsLedger.user_id == user.id, PointsLedger.kind == kind, PointsLedger.ref == ref)):
+        return None
+    before = user.points or 0
+    try:
+        user.points = apply_delta(before, delta, clamp)
+    except ValueError:
+        raise ShopError("Not enough points.")
+    row = PointsLedger(user_id=user.id, delta=user.points - before, reason=reason[:160], kind=kind, ref=ref,
+                       balance_after=user.points)
+    s.add(row)
+    await s.flush()
+    return row
 
 
 async def daily_checkin(s: AsyncSession, user_id: int) -> int:
@@ -105,21 +126,22 @@ async def daily_checkin(s: AsyncSession, user_id: int) -> int:
     if u.last_checkin and u.last_checkin.date() == now.date():
         raise ShopError("You already claimed today's bonus. Come back tomorrow.")
     u.last_checkin = now
-    await add_points(s, u, settings.checkin_points, "Daily check-in bonus")
+    await add_points(s, u, settings.checkin_points, "Daily check-in bonus", kind="checkin", ref=now.date().isoformat())
     return settings.checkin_points
 
 
-async def redeem_reward(s: AsyncSession, user_id: int, reward_id: int) -> str:
+async def redeem_reward(s: AsyncSession, user_id: int, reward_id: int, request_id: str) -> str:
+    """Spend points on a reward (a personal single-use discount code). request_id makes retries harmless."""
     u = await s.scalar(select(User).where(User.id == user_id).with_for_update())
     r = await s.get(Reward, reward_id)
     if not r or not r.active:
         raise ShopError("This reward is no longer available.")
-    if u.points < r.cost_points:
-        raise ShopError("Not enough points.")
+    row = await add_points(s, u, -r.cost_points, f"Reward: {r.name}", kind="reward", ref=request_id[:64])
+    if row is None:
+        raise ShopError("This request was already processed.")
     code = "R" + secrets.token_hex(4).upper()
-    s.add(PromoCode(code=code, percent=r.percent, max_uses=1, owner_user_id=u.id,
+    s.add(PromoCode(code=code, percent=r.percent, max_uses=1, owner_user_id=u.id, listed=False,
                     ends_at=utcnow() + timedelta(days=30)))
-    await add_points(s, u, -r.cost_points, f"Redeemed: {r.name}")
     return code
 
 
@@ -214,11 +236,14 @@ async def confirm_payment(s: AsyncSession, order_id: int, user_id: int, amount: 
     u = await s.scalar(select(User).where(User.id == user_id).with_for_update())
     o.points_earned = int(amount * settings.points_per_star)
     if o.points_earned:
-        await add_points(s, u, o.points_earned, f"Order #{o.id}")
+        await add_points(s, u, o.points_earned, f"Order #{o.id}", kind="order", ref=f"order:{o.id}")
     n = await s.scalar(select(func.count()).select_from(Order).where(Order.user_id == user_id, Order.status.in_(LIVE)))
     n = (n or 0) + 1
     if settings.loyalty_every_n_orders and n % settings.loyalty_every_n_orders == 0:
-        await add_points(s, u, settings.loyalty_bonus_points, f"Loyalty bonus ({n} orders)")
+        await add_points(s, u, settings.loyalty_bonus_points, f"Loyalty bonus ({n} orders)", kind="loyalty_bonus", ref=f"n:{n}")
+    if settings.bonus_spins_per_order > 0:
+        from .loyalty import grant_spin  # local import: loyalty imports this module
+        await grant_spin(s, user_id, settings.bonus_spins_per_order, "bonus", f"order:{o.id}")
     await s.flush()
     return "ok", o
 
@@ -290,6 +315,8 @@ async def complete_order(bot: Bot, order_id: int, send_file: bool = False) -> Or
             await _send_product(bot, o.user_id, p, o.id)
             o.delivery_count += 1
         o.status, o.delivered_at = "delivered", utcnow()
+        from .loyalty import reward_referrer
+        await reward_referrer(s, o)   # first completed order of an invited friend -> points for the referrer
         await s.commit()
     if not send_file:
         try:
@@ -308,9 +335,11 @@ async def refund_order(bot: Bot, order_id: int) -> Order:
         await bot.refund_star_payment(user_id=o.user_id, telegram_payment_charge_id=o.charge_id)
         o.status, o.refunded_at = "refunded", utcnow()
         s.add(Transaction(order_id=o.id, user_id=o.user_id, kind="refund", amount=o.price_paid, charge_id=o.charge_id))
-        u = await s.get(User, o.user_id)
+        u = await s.scalar(select(User).where(User.id == o.user_id).with_for_update())
         if o.points_earned:
-            await add_points(s, u, -o.points_earned, f"Refund of order #{o.id}")
+            await add_points(s, u, -o.points_earned, f"Refund of order #{o.id}", kind="order_refund", ref=f"order:{o.id}", clamp=True)
+        from .loyalty import revoke_bonus_spin
+        await revoke_bonus_spin(s, o)
         await s.commit()
     try:
         await bot.send_message(o.user_id, f"↩️ Order #{o.id} was refunded: ⭐ {o.price_paid} returned to your balance.")

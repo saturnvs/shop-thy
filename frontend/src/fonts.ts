@@ -4,7 +4,7 @@
 
 export const FONTS = [
   { id: 'chakra', name: 'Chakra Petch', query: 'family=Chakra+Petch:wght@500;600;700&family=Manrope:wght@400;500;700' },
-  { id: 'unbounded', name: 'Unbounded', query: 'family=Unbounded:wght@500;700&family=Manrope:wght@400;500;700' },
+  { id: 'unbounded', name: 'Unbounded', query: 'family=Unbounded:wght@300;400;500;600;700;800;900&family=Manrope:wght@400;500;700' },
   { id: 'russo', name: 'Russo One', query: 'family=Russo+One&family=Rubik:wght@400;500;700' },
   { id: 'pixel', name: 'Pixelify Sans', query: 'family=Pixelify+Sans:wght@500;700&family=Rubik:wght@400;500;700' },
   { id: 'oswald', name: 'Oswald', query: 'family=Oswald:wght@500;700&family=Nunito:wght@400;600;700' },
@@ -21,7 +21,7 @@ export const FONTS = [
 ] as const
 export type FontId = (typeof FONTS)[number]['id']
 export const FONT_IDS = FONTS.map((f) => f.id) as readonly FontId[]
-export const DEFAULT_FONT: FontId = 'chakra'
+export const DEFAULT_FONT: FontId = 'unbounded'
 
 const loaded = new Set<string>()
 function load(id: FontId) {

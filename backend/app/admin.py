@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from .botinstance import bot
 from .config import settings
 from .db import Session
-from .models import Category, Order, Product, PromoCode, Reward, Ticket, User, utcnow
+from .models import Category, Order, Product, PromoCode, Reward, Ticket, User, WheelPrize, utcnow
 from .services import (LIVE, ShopError, apply_percent, availability, complete_order, effective_price, get_stats,
                        refund_order, resend_order, units_taken)
 
@@ -46,7 +46,7 @@ class Edit(StatesGroup):
 
 class Form(StatesGroup):
     category = State(); category_rename = State(); promo = State(); reward = State()
-    order_find = State(); user_find = State(); reply = State(); msg_customer = State()
+    order_find = State(); user_find = State(); reply = State(); msg_customer = State(); wheel_weight = State()
 
 
 # ---------- helpers ----------
@@ -55,7 +55,8 @@ def kb(*rows):
 
 
 MENU = kb([("📦 Products", "pr:l:0"), ("🗂 Categories", "ct:l")],
-          [("🧾 Downloads", "od:l:0"), ("👥 Users", "us:find")], [("📊 Stats", "a:stats")])
+          [("🧾 Downloads", "od:l:0"), ("👥 Users", "us:find")],
+          [("🏷 Promo codes", "pm:l"), ("🎁 Rewards", "rw:l")], [("🎡 Lucky Wheel", "wh:l"), ("📊 Stats", "a:stats")])
 BACK = [("⬅️ Menu", "a:menu")]
 
 
@@ -495,7 +496,10 @@ async def cat_rename_name(m: Message, state: FSMContext):
 # ---------- promo codes ----------
 PROMO_HELP = ("Send: <code>CODE PERCENT [MAX_USES] [END] [START]</code>\n"
               "Examples:\n<code>BLACKFRIDAY 30</code>\n<code>VIP20 20 100 2026-12-31</code>\n"
-              "<code>SPRING 15 - 2026-04-30 2026-04-01</code>  (- = unlimited / none)")
+              "<code>SPRING 15 - 2026-04-30 2026-04-01</code>  (- = unlimited / none)\n\n"
+              "Optional words at the end: <code>public</code> shows the code in the app's Promo Codes tab, "
+              "<code>peruser=1</code> limits uses per customer.\n"
+              "Example: <code>VIP20 20 100 2026-12-31 - public peruser=1</code>")
 
 
 @router.callback_query(F.data == "pm:l")
@@ -514,13 +518,25 @@ async def promo_view(cb: CallbackQuery):
         c = await s.get(PromoCode, cid)
     if not c:
         return await show(cb, "Not found.", kb([("⬅️ Back", "pm:l")]))
-    text = f"<b>{c.code}</b> · -{c.percent}%\nUses: {c.uses}/{c.max_uses or '∞'}"
+    text = (f"<b>{c.code}</b> · -{c.percent}%\nUses: {c.uses}/{c.max_uses or '∞'}"
+            f"\nShown in the app: {'yes' if c.listed else 'no'}"
+            + (f"\nPer customer: {c.max_uses_per_user}" if c.max_uses_per_user else ""))
     if c.starts_at:
         text += f"\nStarts: {c.starts_at:%Y-%m-%d}"
     if c.ends_at:
         text += f"\nEnds: {c.ends_at:%Y-%m-%d}"
     await show(cb, text, kb([("🔴 Disable" if c.active else "🟢 Enable", f"pm:t:{cid}"), ("🗑 Delete", f"pm:d:{cid}")],
-                            [("⬅️ Back", "pm:l")]))
+                            [("🙈 Hide from app" if c.listed else "👁 Show in app", f"pm:s:{cid}")], [("⬅️ Back", "pm:l")]))
+
+
+@router.callback_query(F.data.regexp(r"^pm:s:\d+$"))
+async def promo_listed(cb: CallbackQuery):
+    cid = int(cb.data.split(":")[2])
+    async with Session() as s:
+        c = await s.get(PromoCode, cid)
+        c.listed = not c.listed
+        await s.commit()
+    await promo_view(cb)
 
 
 @router.callback_query(F.data.regexp(r"^pm:(t|d):\d+$"))
@@ -555,6 +571,13 @@ async def promo_add_value(m: Message, state: FSMContext):
             pc.ends_at = to_date(t[3], end=True)
         if len(t) > 4 and t[4] != "-":
             pc.starts_at = to_date(t[4])
+        for word in t[5:]:
+            if word.lower() == "public":
+                pc.listed = True
+            elif word.lower().startswith("peruser="):
+                pc.max_uses_per_user = to_int(word.split("=", 1)[1], 1, 1000)
+            else:
+                raise ValueError(f"Unknown option: {word}\n" + PROMO_HELP)
         async with Session() as s:
             if await s.scalar(select(PromoCode.id).where(PromoCode.code == pc.code)):
                 raise ValueError("This code already exists.")
@@ -869,3 +892,52 @@ async def ticket_reply_send(m: Message, state: FSMContext):
         await m.answer("✅ Reply sent.")
     except Exception:
         await m.answer("⚠️ Couldn't reach the customer (they may have blocked the bot).")
+
+
+# ---------- Lucky Wheel (probabilities) ----------
+@router.callback_query(F.data == "wh:l")
+async def wheel_list(cb: CallbackQuery, state: FSMContext):
+    await state.clear()
+    async with Session() as s:
+        rows = list(await s.scalars(select(WheelPrize).order_by(WheelPrize.position, WheelPrize.id)))
+    total = sum(p.weight for p in rows if p.active) or 1
+    def label(p):
+        return f"{p.value}% off" if p.kind == "discount" else f"{p.value} points"
+    btn = [[(f"{'🟢' if p.active else '⚪'} {label(p)} · {p.weight} ({p.weight * 100 / total:.1f}%)" if p.active
+             else f"⚪ {label(p)} · off", f"wh:v:{p.id}")] for p in rows]
+    await show(cb, "🎡 <b>Lucky Wheel</b>\nChance of a prize = its weight / total weight of active prizes.", kb(*btn, BACK))
+
+
+@router.callback_query(F.data.regexp(r"^wh:(v|t):\d+$"))
+async def wheel_view(cb: CallbackQuery):
+    _, act, pid = cb.data.split(":")
+    async with Session() as s:
+        p = await s.get(WheelPrize, int(pid))
+        if act == "t":
+            p.active = not p.active
+            await s.commit()
+    label = f"{p.value}% off" if p.kind == "discount" else f"{p.value} points"
+    await show(cb, f"<b>{label}</b>\nWeight: {p.weight}\nStatus: {'active' if p.active else 'off'}",
+               kb([("✏️ Weight", f"wh:w:{pid}"), ("🔴 Disable" if p.active else "🟢 Enable", f"wh:t:{pid}")], [("⬅️ Wheel", "wh:l")]))
+
+
+@router.callback_query(F.data.regexp(r"^wh:w:\d+$"))
+async def wheel_weight_ask(cb: CallbackQuery, state: FSMContext):
+    await state.set_state(Form.wheel_weight)
+    await state.update_data(pid=int(cb.data.split(":")[2]))
+    await show(cb, "Send the new weight (0–1000). Higher = more likely. 0 = never.\n\n/cancel to abort.")
+
+
+@router.message(Form.wheel_weight)
+async def wheel_weight_set(m: Message, state: FSMContext):
+    d = await state.get_data()
+    try:
+        w = to_int((m.text or "").strip(), 0, 1000)
+    except ValueError as e:
+        return await m.answer(f"⚠️ {e}")
+    async with Session() as s:
+        p = await s.get(WheelPrize, d["pid"])
+        p.weight = w
+        await s.commit()
+    await state.clear()
+    await m.answer("✅ Saved.", reply_markup=kb([("⬅️ Wheel", "wh:l")]))
