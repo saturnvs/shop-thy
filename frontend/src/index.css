@@ -10,6 +10,10 @@
   color-scheme: dark;
   --c-void: 5 5 7; --c-coal: 13 7 9; --c-panel: 22 9 12; --c-blood: 90 10 18; --c-ember: 179 18 31; --c-neon: 255 35 64; --c-ash: 167 157 160; --c-bone: 246 238 238; --c-on: 255 255 255; --glow: 1;
 }
+[data-theme='noel'] {
+  color-scheme: dark;
+  --c-void: 4 12 8; --c-coal: 8 22 14; --c-panel: 14 36 24; --c-blood: 120 14 26; --c-ember: 200 28 48; --c-neon: 255 205 90; --c-ash: 165 190 172; --c-bone: 255 248 240; --c-on: 26 12 4; --glow: 1;
+}
 [data-theme='cyber'] {
   color-scheme: dark;
   --c-void: 3 7 14; --c-coal: 7 13 24; --c-panel: 10 20 36; --c-blood: 10 40 85; --c-ember: 0 130 230; --c-neon: 0 200 255; --c-ash: 145 163 184; --c-bone: 232 244 252; --c-on: 2 12 24; --glow: 1;

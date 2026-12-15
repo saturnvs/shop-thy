@@ -1,7 +1,7 @@
 import { tg } from './api'
 
 /* Theme colors live in index.css ([data-theme="…"] blocks). This list is the order shown in Settings. */
-export const THEMES = ['neon', 'cyber', 'toxic', 'gold', 'sakura', 'ultraviolet', 'sunset', 'lava', 'ocean', 'vapor', 'matrix', 'amber', 'forest', 'midnight', 'dracula', 'nord', 'rosegold', 'mono', 'arctic', 'paper', 'coffee', 'candy', 'lavender', 'mint'] as const
+export const THEMES = ['neon', 'noel', 'cyber', 'toxic', 'gold', 'sakura', 'ultraviolet', 'sunset', 'lava', 'ocean', 'vapor', 'matrix', 'amber', 'forest', 'midnight', 'dracula', 'nord', 'rosegold', 'mono', 'arctic', 'paper', 'coffee', 'candy', 'lavender', 'mint'] as const
 export type ThemeId = (typeof THEMES)[number]
 export const DEFAULT_THEME: ThemeId = 'neon'
 /** Light themes, shown in their own group in Settings. */
