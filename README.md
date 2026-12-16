@@ -1,6 +1,6 @@
-# Shop - Thy · free digital assets on Telegram
+# Shop - Thy · digital assets on Telegram
 
-Telegram bot + Mini App (React/Tailwind) + FastAPI backend + PostgreSQL. **Everything is free**: users tap *Get it free* and the bot sends the file to their chat. No prices, no Stars payments, no points.
+Telegram bot + Mini App (React/Tailwind) + FastAPI backend + PostgreSQL. **Nothing is free**: users tap *Get it free* and the bot sends the file to their chat. No prices, no Stars payments, no points.
 The bot speaks **English**; the Mini App speaks **English (default), Russian and Portuguese** and ships **24 themes and 15 fonts**. Everything runs 24/7 in Docker with automatic restarts and backups.
 
 ```
