@@ -11,6 +11,7 @@ import ProductPage from './pages/Product'
 import Profile from './pages/Profile'
 import Wheel from './pages/Wheel'
 import Promos from './pages/Promos'
+import LoadingScreen from './LoadingScreen'
 
 type Tab = 'shop' | 'wheel' | 'promos' | 'profile'
 const TABS: { id: Tab; label: Key; icon: IconName }[] = [
@@ -30,6 +31,7 @@ export default function App() {
   const [fatal, setFatal] = useState<string | null>(null)
   const [toastText, setToastText] = useState<string | null>(null)
   const [settings, setSettings] = useState(false)
+  const [loaderGone, setLoaderGone] = useState(false)
   const timer = useRef<number>()
   const firstRender = useRef(true)
 
@@ -41,6 +43,14 @@ export default function App() {
 
   const refreshMe = useCallback(() => api<Me>('/me').then(setMe).catch((e) => setFatal(e.message)), [])
   useEffect(() => { refreshMe() }, [refreshMe])
+
+  // Loading screen: shown while /me has not answered, fades out afterwards
+  const loading = me === null && !fatal
+  useEffect(() => {
+    if (loading) return
+    const id = window.setTimeout(() => setLoaderGone(true), 700)
+    return () => window.clearTimeout(id)
+  }, [loading])
 
   // Telegram's native back button closes the product page; a soft sound marks open/close
   useEffect(() => {
@@ -65,6 +75,7 @@ export default function App() {
     return (
       <>
         <Background />
+        {!loaderGone && <LoadingScreen hiding />}
         <div className="relative z-10 grid h-full place-items-center p-8 text-center">
           <div className="fixed right-4 top-4">{settingsButton}</div>
           <div>
@@ -82,6 +93,7 @@ export default function App() {
   return (
     <>
       <Background />
+      {!loaderGone && <LoadingScreen hiding={!loading} />}
       <div className="relative z-10 mx-auto flex h-full max-w-md flex-col">
         <Toast text={toastText} />
         <header className="flex items-center gap-2 px-5 pb-2 pt-4">
