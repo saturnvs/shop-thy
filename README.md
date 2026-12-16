@@ -14,8 +14,7 @@ Caddy (HTTPS) ► app │ backup container (pg_dump every 6h)
 
 | Area | Details |
 |---|---|
-| Shop | Catalog, categories, search, product page, NEW badge, "Free" label, favorites |
-| Get it free | `POST /api/products/{id}/get` records a free (0 ⭐) download and the bot sends the file to the user's chat; tapping again re-sends it |
+| Shop | Catalog, categories, search, product page, NEW badge, favorites |
 | Profile | Telegram ID, downloads (re-send any file), favorites, support tickets, language / theme / font |
 | Delivery | Atomic claim prevents double delivery; failed deliveries retried every minute |
 | Admin (in the bot) | `/admin`: products (add/edit/enable/delete, media, file, delivery text), categories (order/rename/hide), downloads (search, re-send), users (lookup, ban), stats, support replies |
