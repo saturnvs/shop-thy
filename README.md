@@ -71,15 +71,12 @@ server from §2 and let Vercel serve only the UI.
 
 Open the bot as an admin and send `/admin`.
 1. **Categories → Add category**.
-2. **Products → Add product** – a 6-step wizard: category, title, description, preview photo/video, the **file to deliver** (send as *File/Document*), optional delivery text (licence key, link…). A product needs a file or a delivery text.
-3. **Downloads**: open one to re-send the file. **Users**: lookup by ID/@username, ban abusive accounts.
+2. **Products → Add product** – a 6-step wizard: category, title, description, preview photo/video,price in telegram stars
 4. Support tickets from customers arrive in your chat with a **Reply** button.
-
-Deliverable files are stored on Telegram's servers and sent by file_id; they are **never exposed through a public URL**.
 
 ## 4. Test the full chain (do this before launch)
 
-1. Create a product, open the Mini App from the bot with a normal account and tap **Get it free**.
+1. Create a product, open the Mini App from the bot with a normal account and tap pay and in the admin panel refund it.
 2. You should get the file in the bot chat within seconds, and the item under Profile → Downloads.
 Automated unit tests (initData signature, free downloads, rate limit): `cd backend && pip install -r requirements.txt && pytest`.
 
