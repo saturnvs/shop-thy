@@ -1,28 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Me, api, tg } from './api'
+import { Key } from './i18n'
+import { usePrefs } from './prefs'
+import SettingsSheet from './Settings'
 import { Toast } from './ui'
 import Shop from './pages/Shop'
 import ProductPage from './pages/Product'
-import Rewards from './pages/Rewards'
 import Profile from './pages/Profile'
 
-type Tab = 'shop' | 'rewards' | 'profile'
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'shop', label: 'Shop', icon: '🛍' },
-  { id: 'rewards', label: 'Rewards', icon: '🎁' },
-  { id: 'profile', label: 'Profile', icon: '👤' },
+type Tab = 'shop' | 'profile'
+const TABS: { id: Tab; label: Key; icon: string }[] = [
+  { id: 'shop', label: 'tab_shop', icon: '🛍' },
+  { id: 'profile', label: 'tab_profile', icon: '👤' },
 ]
 
 export default function App() {
+  const { t, lang } = usePrefs()
   const [tab, setTab] = useState<Tab>('shop')
   const [productId, setProductId] = useState<number | null>(null)
   const [me, setMe] = useState<Me | null>(null)
   const [fatal, setFatal] = useState<string | null>(null)
   const [toastText, setToastText] = useState<string | null>(null)
+  const [settings, setSettings] = useState(false)
   const timer = useRef<number>()
 
-  const toast = useCallback((t: string) => {
-    setToastText(t)
+  const toast = useCallback((text: string) => {
+    setToastText(text)
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setToastText(null), 3200)
   }, [])
@@ -39,14 +42,22 @@ export default function App() {
     return () => bb.offClick(back)
   }, [productId])
 
+  const settingsButton = (
+    <button className="btn-ghost px-3" onClick={() => setSettings(true)} aria-label={t('prefs_button')}>
+      🎨 {lang.toUpperCase()}
+    </button>
+  )
+
   if (fatal) {
     return (
       <div className="grid h-full place-items-center p-8 text-center">
+        <div className="fixed right-4 top-4">{settingsButton}</div>
         <div>
           <div className="neon-text font-display text-3xl font-bold">Shop - Thy</div>
           <p className="mt-3 text-ash">{fatal}</p>
-          <button className="btn mt-5" onClick={() => location.reload()}>Try again</button>
+          <button className="btn mt-5" onClick={() => location.reload()}>{t('try_again')}</button>
         </div>
+        <SettingsSheet open={settings} onClose={() => setSettings(false)} />
       </div>
     )
   }
@@ -54,11 +65,11 @@ export default function App() {
   return (
     <div className="mx-auto flex h-full max-w-md flex-col">
       <Toast text={toastText} />
-      <header className="flex items-center justify-between px-5 pb-2 pt-4">
-        <h1 className="logo-on neon-text font-display text-2xl font-bold tracking-wide text-neon">{me?.shop_name ?? 'Shop - Thy'}</h1>
-        <button className="btn-ghost" onClick={() => { setProductId(null); setTab('rewards') }} aria-label="Your points">
-          ✦ {me ? me.points : '–'}
-        </button>
+      <header className="flex items-center justify-between gap-2 px-5 pb-2 pt-4">
+        <h1 className="logo-on neon-text min-w-0 break-words font-display leading-tight text-2xl font-bold tracking-wide text-neon">{me?.shop_name ?? 'Shop - Thy'}</h1>
+        <div className="flex shrink-0 gap-2">
+          {settingsButton}
+        </div>
       </header>
 
       <main className="flex-1 overflow-y-auto px-4 pb-28">
@@ -67,29 +78,28 @@ export default function App() {
             <ProductPage id={productId} toast={toast} onChanged={refreshMe} />
           ) : tab === 'shop' ? (
             <Shop onOpen={setProductId} toast={toast} />
-          ) : tab === 'rewards' ? (
-            <Rewards toast={toast} onChanged={refreshMe} />
           ) : (
-            me && <Profile me={me} toast={toast} onOpen={(id) => { setProductId(id) }} />
+            me && <Profile me={me} toast={toast} onOpen={(id) => { setProductId(id) }} onSettings={() => setSettings(true)} />
           )}
         </div>
       </main>
 
       <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="flex rounded-full border border-neon/25 bg-black/80 p-1.5 shadow-glow-sm backdrop-blur-xl">
-          {TABS.map((t) => {
-            const on = tab === t.id && productId === null
+        <div className="flex rounded-full border border-neon/25 bg-void/80 p-1.5 shadow-glow-sm backdrop-blur-xl">
+          {TABS.map((x) => {
+            const on = tab === x.id && productId === null
             return (
-              <button key={t.id} onClick={() => { setProductId(null); setTab(t.id) }} aria-current={on ? 'page' : undefined}
-                className={`flex flex-1 flex-col items-center rounded-full py-2 font-display text-xs font-semibold transition ${on ? 'text-white shadow-glow-sm' : 'text-ash'}`}
-                style={on ? { background: 'linear-gradient(135deg,#ff2340,#8a0f1a)' } : undefined}>
-                <span className="text-lg leading-none">{t.icon}</span>
-                {t.label}
+              <button key={x.id} onClick={() => { setProductId(null); setTab(x.id) }} aria-current={on ? 'page' : undefined}
+                className={`flex flex-1 flex-col items-center rounded-full py-2 font-display text-xs font-semibold transition ${on ? 'tab-on' : 'text-ash'}`}>
+                <span className="text-lg leading-none">{x.icon}</span>
+                {t(x.label)}
               </button>
             )
           })}
         </div>
       </nav>
+
+      <SettingsSheet open={settings} onClose={() => setSettings(false)} />
     </div>
   )
 }

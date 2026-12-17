@@ -53,8 +53,8 @@ def kb(*rows):
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t, callback_data=d) for t, d in r] for r in rows])
 
 
-MENU = kb([("📦 Products", "pr:l:0"), ("🗂 Categories", "ct:l")], [("🏷 Promo codes", "pm:l"), ("🎁 Rewards", "rw:l")],
-          [("🧾 Orders", "od:l:0"), ("👥 Users", "us:find")], [("📊 Stats", "a:stats")])
+MENU = kb([("📦 Products", "pr:l:0"), ("🗂 Categories", "ct:l")],
+          [("🧾 Downloads", "od:l:0"), ("👥 Users", "us:find")], [("📊 Stats", "a:stats")])
 BACK = [("⬅️ Menu", "a:menu")]
 
 
@@ -139,7 +139,7 @@ async def prod_list(cb: CallbackQuery, state: FSMContext):
     async with Session() as s:
         rows = list(await s.scalars(select(Product).where(~Product.deleted).order_by(Product.id.desc())
                                     .offset(page * PAGE).limit(PAGE + 1)))
-    btn = [[(f"{'🟢' if p.active else '⚪'} #{p.id} {p.title[:26]} ⭐{p.price}", f"pr:v:{p.id}")] for p in rows[:PAGE]]
+    btn = [[(f"{'🟢' if p.active else '⚪'} #{p.id} {p.title[:30]}", f"pr:v:{p.id}")] for p in rows[:PAGE]]
     nav = ([("◀️", f"pr:l:{page - 1}")] if page else []) + ([("▶️", f"pr:l:{page + 1}")] if len(rows) > PAGE else [])
     await show(cb, "📦 <b>Products</b>", kb(*btn, *([nav] if nav else []), [("➕ Add product", "pr:add")], BACK))
 
@@ -151,17 +151,15 @@ async def product_view(ev, pid: int):
     if not p or p.deleted:
         return await show(ev, "Product not found.", kb(BACK))
     text = (f"<b>#{p.id} {html.escape(p.title)}</b>\n{'🟢 Active' if p.active else '⚪ Disabled'}\n"
-            f"Price: {price_text(p)}\nCategory: {html.escape(cat.name) if cat else '—'}\n"
+            f"Category: {html.escape(cat.name) if cat else '—'}\n"
             f"Media: {p.media_type or '—'} · File: {html.escape(p.file_name) if p.file_id else '—'} · "
             f"Text: {'yes' if p.delivery_text else '—'}\n\n{html.escape((p.description or '')[:600])}")
-    if p.sale_price:
-        text += f"\n\n🏷 Sale ⭐{p.sale_price} until {p.sale_ends_at:%Y-%m-%d}" if p.sale_ends_at else f"\n\n🏷 Sale ⭐{p.sale_price}"
     i = p.id
     await show(ev, text, kb(
         [("🔴 Disable" if p.active else "🟢 Enable", f"pr:t:{i}"), ("🗑 Delete", f"pr:d:{i}")],
-        [("✏️ Title", f"pr:e:{i}:title"), ("📝 Description", f"pr:e:{i}:description"), ("⭐ Price", f"pr:e:{i}:price")],
+        [("✏️ Title", f"pr:e:{i}:title"), ("📝 Description", f"pr:e:{i}:description")],
         [("🗂 Category", f"pr:e:{i}:category"), ("🖼 Media", f"pr:e:{i}:media"), ("📎 File", f"pr:e:{i}:file")],
-        [("💬 Delivery text", f"pr:e:{i}:text"), ("🏷 Set sale", f"pr:e:{i}:sale"), ("❌ Clear sale", f"pr:cs:{i}")],
+        [("💬 Delivery text", f"pr:e:{i}:text")],
         [("⬅️ Products", "pr:l:0")]))
 
 
@@ -191,7 +189,7 @@ async def prod_quick(cb: CallbackQuery):
 @router.callback_query(F.data.regexp(r"^pr:d:\d+$"))
 async def prod_delete_ask(cb: CallbackQuery):
     pid = cb.data.split(":")[2]
-    await show(cb, "Delete this product? Customers who bought it keep their access.",
+    await show(cb, "Delete this product? People who already got it keep their files.",
                kb([("✅ Yes, delete", f"pr:dc:{pid}"), ("Cancel", f"pr:v:{pid}")]))
 
 
@@ -294,7 +292,7 @@ async def add_start(cb: CallbackQuery, state: FSMContext):
     await state.clear()
     async with Session() as s:
         cats = list(await s.scalars(select(Category).order_by(Category.position, Category.id)))
-    await show(cb, "➕ <b>New product</b>\nStep 1/7 · Pick a category:",
+    await show(cb, "➕ <b>New product</b>\nStep 1/6 · Pick a category:",
                kb(*[[(c.name, f"pr:ac:{c.id}")] for c in cats], [("— None —", "pr:ac:0")], BACK))
 
 
@@ -302,7 +300,7 @@ async def add_start(cb: CallbackQuery, state: FSMContext):
 async def add_category(cb: CallbackQuery, state: FSMContext):
     await state.update_data(category_id=int(cb.data.split(":")[2]) or None)
     await state.set_state(AddProduct.title)
-    await show(cb, "Step 2/7 · Send the product <b>title</b>.")
+    await show(cb, "Step 2/6 · Send the product <b>title</b>.")
 
 
 @router.message(AddProduct.title)
@@ -311,25 +309,14 @@ async def add_title(m: Message, state: FSMContext):
         return await m.answer("Title must be text, 1–120 characters.")
     await state.update_data(title=m.text.strip())
     await state.set_state(AddProduct.desc)
-    await m.answer("Step 3/7 · Send the <b>description</b> (or - for none).")
+    await m.answer("Step 3/6 · Send the <b>description</b> (or - for none).")
 
 
 @router.message(AddProduct.desc)
 async def add_desc(m: Message, state: FSMContext):
     await state.update_data(description="" if (m.text or "-").strip() == "-" else m.text.strip()[:1500])
-    await state.set_state(AddProduct.price)
-    await m.answer("Step 4/7 · Send the <b>price in ⭐ Stars</b> (whole number).")
-
-
-@router.message(AddProduct.price)
-async def add_price(m: Message, state: FSMContext):
-    try:
-        price = to_int((m.text or "").strip(), 1, 100000)
-    except ValueError as e:
-        return await m.answer(f"⚠️ {e}")
-    await state.update_data(price=price)
     await state.set_state(AddProduct.media)
-    await m.answer("Step 5/7 · Send a <b>photo or video preview</b> (or - to skip).")
+    await m.answer("Step 4/6 · Send a <b>photo or video preview</b> (or - to skip).")
 
 
 @router.message(AddProduct.media)
@@ -340,7 +327,7 @@ async def add_media(m: Message, state: FSMContext):
             return await m.answer("Send a photo/video, or - to skip.")
         await state.update_data(media=med)
     await state.set_state(AddProduct.file)
-    await m.answer("Step 6/7 · Send the <b>file to deliver</b> (as File/Document), or - if you only deliver text.")
+    await m.answer("Step 5/6 · Send the <b>file to deliver</b> (as File/Document), or - if you only deliver text.")
 
 
 @router.message(AddProduct.file)
@@ -351,7 +338,7 @@ async def add_file(m: Message, state: FSMContext):
             return await m.answer("Send a file, or - for text-only delivery.")
         await state.update_data(file=f)
     await state.set_state(AddProduct.text)
-    await m.answer("Step 7/7 · Send the <b>delivery text</b> (key, link, instructions) or - for none.")
+    await m.answer("Step 6/6 · Send the <b>delivery text</b> (key, link, instructions) or - for none.")
 
 
 @router.message(AddProduct.text)
@@ -361,7 +348,7 @@ async def add_text(m: Message, state: FSMContext):
     txt = None if txt in ("", "-") else txt[:3500]
     if not d.get("file") and not txt:
         return await m.answer("A product needs a file or a delivery text. Send the text now.")
-    p = Product(category_id=d.get("category_id"), title=d["title"], description=d["description"], price=d["price"],
+    p = Product(category_id=d.get("category_id"), title=d["title"], description=d["description"], price=0,
                 delivery_text=txt)
     if d.get("media"):
         p.media_type, p.media_file_id, p.media_unique_id = d["media"]

@@ -1,18 +1,18 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import { PrefsProvider } from './prefs'
 import './index.css'
 
 const tg = window.Telegram?.WebApp
 tg?.ready()
 tg?.expand()
-try {
-  tg?.setHeaderColor?.('#050507')
-  tg?.setBackgroundColor?.('#050507')
-} catch { /* older clients */ }
+// Header/background colors follow the selected theme (see applyTheme in themes.ts).
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <PrefsProvider>
+      <App />
+    </PrefsProvider>
   </React.StrictMode>,
 )
