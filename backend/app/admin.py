@@ -15,8 +15,9 @@ from sqlalchemy import func, select
 from .botinstance import bot
 from .config import settings
 from .db import Session
-from .models import Category, Order, Product, PromoCode, Reward, Ticket, User, utcnow
-from .services import LIVE, ShopError, apply_percent, effective_price, get_stats, refund_order, resend_order
+from .models import Category, Order, Product, PromoCode, Reward, Ticket, User, WheelPrize, utcnow
+from .services import (LIVE, ShopError, apply_percent, availability, complete_order, effective_price, get_stats,
+                       refund_order, resend_order, units_taken)
 
 log = logging.getLogger("admin")
 router = Router()
@@ -45,7 +46,7 @@ class Edit(StatesGroup):
 
 class Form(StatesGroup):
     category = State(); category_rename = State(); promo = State(); reward = State()
-    order_find = State(); user_find = State(); reply = State()
+    order_find = State(); user_find = State(); reply = State(); msg_customer = State(); wheel_weight = State()
 
 
 # ---------- helpers ----------
@@ -54,7 +55,8 @@ def kb(*rows):
 
 
 MENU = kb([("📦 Products", "pr:l:0"), ("🗂 Categories", "ct:l")],
-          [("🧾 Downloads", "od:l:0"), ("👥 Users", "us:find")], [("📊 Stats", "a:stats")])
+          [("🧾 Downloads", "od:l:0"), ("👥 Users", "us:find")],
+          [("🏷 Promo codes", "pm:l"), ("🎁 Rewards", "rw:l")], [("🎡 Lucky Wheel", "wh:l"), ("📊 Stats", "a:stats")])
 BACK = [("⬅️ Menu", "a:menu")]
 
 
@@ -148,9 +150,17 @@ async def product_view(ev, pid: int):
     async with Session() as s:
         p = await s.get(Product, pid)
         cat = await s.get(Category, p.category_id) if p and p.category_id else None
+        taken = (await units_taken(s, [pid])).get(pid, 0) if p else 0
     if not p or p.deleted:
         return await show(ev, "Product not found.", kb(BACK))
+    state, left = availability(p, taken)
+    window = f"{p.available_from:%Y-%m-%d} → " if p.available_from else "→ "
+    window += f"{p.available_until:%Y-%m-%d}" if p.available_until else "no end"
     text = (f"<b>#{p.id} {html.escape(p.title)}</b>\n{'🟢 Active' if p.active else '⚪ Disabled'}\n"
+            f"Price: {price_text(p)}\n"
+            f"Units: {'unlimited' if left is None else f'{left} left ({taken} sold)'}"
+            f" · Dates: {window if (p.available_from or p.available_until) else 'always'}"
+            f"{'' if state == 'ok' else f' · ⛔ {state}'}\n"
             f"Category: {html.escape(cat.name) if cat else '—'}\n"
             f"Media: {p.media_type or '—'} · File: {html.escape(p.file_name) if p.file_id else '—'} · "
             f"Text: {'yes' if p.delivery_text else '—'}\n\n{html.escape((p.description or '')[:600])}")
@@ -159,7 +169,9 @@ async def product_view(ev, pid: int):
         [("🔴 Disable" if p.active else "🟢 Enable", f"pr:t:{i}"), ("🗑 Delete", f"pr:d:{i}")],
         [("✏️ Title", f"pr:e:{i}:title"), ("📝 Description", f"pr:e:{i}:description")],
         [("🗂 Category", f"pr:e:{i}:category"), ("🖼 Media", f"pr:e:{i}:media"), ("📎 File", f"pr:e:{i}:file")],
-        [("💬 Delivery text", f"pr:e:{i}:text")],
+        [("💬 Delivery text", f"pr:e:{i}:text"), ("⭐ Price", f"pr:e:{i}:price")],
+        [("🏷 Set sale", f"pr:e:{i}:sale"), ("❌ Clear sale", f"pr:cs:{i}")],
+        [("📦 Stock", f"pr:e:{i}:stock"), ("🗓 Dates", f"pr:e:{i}:window")],
         [("⬅️ Products", "pr:l:0")]))
 
 
@@ -198,6 +210,11 @@ PROMPTS = {
     "price": "Send the new price in ⭐ (whole number).", "media": "Send a photo or video preview (or - to remove).",
     "file": "Send the file to deliver. Send it as a <b>File/Document</b> so quality isn't compressed.",
     "text": "Send the text delivered with the product, e.g. a key or link (or - to clear).",
+    "stock": "How many units are available from now on? Send a number (e.g. <code>20</code>) or <code>-</code> for "
+             "<b>unlimited</b>. Sold units are not counted again.",
+    "window": "Send the availability dates (UTC, YYYY-MM-DD): <code>START END</code>, e.g. "
+              "<code>2026-12-01 2026-12-31</code>. Use <code>-</code> to skip one side "
+              "(<code>- 2026-12-31</code> = only an end date) or <code>-</code> alone to remove the limits.",
     "sale": "Send the sale: <code>20%</code> or a price like <code>150</code>.\nOptional: days <code>20% 7</code> or dates "
             "<code>20% 2026-12-01 2026-12-31</code>.",
 }
@@ -259,11 +276,32 @@ async def prod_edit_value(m: Message, state: FSMContext):
                 p.file_kind, p.file_id, p.file_name = f
             elif field == "sale":
                 parse_sale(p, txt)
+            elif field == "stock":
+                if txt == "-":
+                    p.stock = None
+                else:  # "N units from now on" = already sold/reserved units + N
+                    p.stock = (await units_taken(s, [p.id])).get(p.id, 0) + to_int(txt, 0, 10**6)
+            elif field == "window":
+                parse_window(p, txt)
             await s.commit()
     except ValueError as e:
         return await m.answer(f"⚠️ {e}\nTry again or /cancel.")
     await state.clear()
     await m.answer("✅ Saved.", reply_markup=kb([("⬅️ Product", f"pr:v:{d['pid']}")]))
+
+
+def parse_window(p: Product, txt: str):
+    if txt == "-":
+        p.available_from = p.available_until = None
+        return
+    parts = txt.split()
+    if len(parts) != 2:
+        raise ValueError("Send START END, e.g. 2026-12-01 2026-12-31 (use - to skip one side, or - alone to remove).")
+    start = None if parts[0] == "-" else to_date(parts[0])
+    end = None if parts[1] == "-" else to_date(parts[1], end=True)
+    if start and end and end < start:
+        raise ValueError("The end date must be after the start date.")
+    p.available_from, p.available_until = start, end
 
 
 def parse_sale(p: Product, txt: str):
@@ -292,7 +330,7 @@ async def add_start(cb: CallbackQuery, state: FSMContext):
     await state.clear()
     async with Session() as s:
         cats = list(await s.scalars(select(Category).order_by(Category.position, Category.id)))
-    await show(cb, "➕ <b>New product</b>\nStep 1/6 · Pick a category:",
+    await show(cb, "➕ <b>New product</b>\nStep 1/7 · Pick a category:",
                kb(*[[(c.name, f"pr:ac:{c.id}")] for c in cats], [("— None —", "pr:ac:0")], BACK))
 
 
@@ -300,7 +338,7 @@ async def add_start(cb: CallbackQuery, state: FSMContext):
 async def add_category(cb: CallbackQuery, state: FSMContext):
     await state.update_data(category_id=int(cb.data.split(":")[2]) or None)
     await state.set_state(AddProduct.title)
-    await show(cb, "Step 2/6 · Send the product <b>title</b>.")
+    await show(cb, "Step 2/7 · Send the product <b>title</b>.")
 
 
 @router.message(AddProduct.title)
@@ -309,14 +347,25 @@ async def add_title(m: Message, state: FSMContext):
         return await m.answer("Title must be text, 1–120 characters.")
     await state.update_data(title=m.text.strip())
     await state.set_state(AddProduct.desc)
-    await m.answer("Step 3/6 · Send the <b>description</b> (or - for none).")
+    await m.answer("Step 3/7 · Send the <b>description</b> (or - for none).")
 
 
 @router.message(AddProduct.desc)
 async def add_desc(m: Message, state: FSMContext):
     await state.update_data(description="" if (m.text or "-").strip() == "-" else m.text.strip()[:1500])
+    await state.set_state(AddProduct.price)
+    await m.answer("Step 4/7 · Send the <b>price in ⭐ Stars</b> (whole number, e.g. 150).")
+
+
+@router.message(AddProduct.price)
+async def add_price(m: Message, state: FSMContext):
+    try:
+        price = to_int((m.text or "").strip(), 1, 100000)
+    except ValueError as e:
+        return await m.answer(f"⚠️ {e}")
+    await state.update_data(price=price)
     await state.set_state(AddProduct.media)
-    await m.answer("Step 4/6 · Send a <b>photo or video preview</b> (or - to skip).")
+    await m.answer("Step 5/7 · Send a <b>photo or video preview</b> (or - to skip).")
 
 
 @router.message(AddProduct.media)
@@ -327,7 +376,7 @@ async def add_media(m: Message, state: FSMContext):
             return await m.answer("Send a photo/video, or - to skip.")
         await state.update_data(media=med)
     await state.set_state(AddProduct.file)
-    await m.answer("Step 5/6 · Send the <b>file to deliver</b> (as File/Document), or - if you only deliver text.")
+    await m.answer("Step 6/7 · Send a <b>file</b> to attach to the order (as File/Document), or - to skip. You can also fulfil orders by hand.")
 
 
 @router.message(AddProduct.file)
@@ -335,10 +384,10 @@ async def add_file(m: Message, state: FSMContext):
     if (m.text or "").strip() != "-":
         f = extract_file(m)
         if not f:
-            return await m.answer("Send a file, or - for text-only delivery.")
+            return await m.answer("Send a file, or - to skip.")
         await state.update_data(file=f)
     await state.set_state(AddProduct.text)
-    await m.answer("Step 6/6 · Send the <b>delivery text</b> (key, link, instructions) or - for none.")
+    await m.answer("Step 7/7 · Send an optional <b>delivery text</b> (key, link, instructions) or - for none.")
 
 
 @router.message(AddProduct.text)
@@ -346,9 +395,7 @@ async def add_text(m: Message, state: FSMContext):
     d = await state.get_data()
     txt = (m.text or "").strip()
     txt = None if txt in ("", "-") else txt[:3500]
-    if not d.get("file") and not txt:
-        return await m.answer("A product needs a file or a delivery text. Send the text now.")
-    p = Product(category_id=d.get("category_id"), title=d["title"], description=d["description"], price=0,
+    p = Product(category_id=d.get("category_id"), title=d["title"], description=d["description"], price=d["price"],
                 delivery_text=txt)
     if d.get("media"):
         p.media_type, p.media_file_id, p.media_unique_id = d["media"]
@@ -449,7 +496,10 @@ async def cat_rename_name(m: Message, state: FSMContext):
 # ---------- promo codes ----------
 PROMO_HELP = ("Send: <code>CODE PERCENT [MAX_USES] [END] [START]</code>\n"
               "Examples:\n<code>BLACKFRIDAY 30</code>\n<code>VIP20 20 100 2026-12-31</code>\n"
-              "<code>SPRING 15 - 2026-04-30 2026-04-01</code>  (- = unlimited / none)")
+              "<code>SPRING 15 - 2026-04-30 2026-04-01</code>  (- = unlimited / none)\n\n"
+              "Optional words at the end: <code>public</code> shows the code in the app's Promo Codes tab, "
+              "<code>peruser=1</code> limits uses per customer.\n"
+              "Example: <code>VIP20 20 100 2026-12-31 - public peruser=1</code>")
 
 
 @router.callback_query(F.data == "pm:l")
@@ -468,13 +518,25 @@ async def promo_view(cb: CallbackQuery):
         c = await s.get(PromoCode, cid)
     if not c:
         return await show(cb, "Not found.", kb([("⬅️ Back", "pm:l")]))
-    text = f"<b>{c.code}</b> · -{c.percent}%\nUses: {c.uses}/{c.max_uses or '∞'}"
+    text = (f"<b>{c.code}</b> · -{c.percent}%\nUses: {c.uses}/{c.max_uses or '∞'}"
+            f"\nShown in the app: {'yes' if c.listed else 'no'}"
+            + (f"\nPer customer: {c.max_uses_per_user}" if c.max_uses_per_user else ""))
     if c.starts_at:
         text += f"\nStarts: {c.starts_at:%Y-%m-%d}"
     if c.ends_at:
         text += f"\nEnds: {c.ends_at:%Y-%m-%d}"
     await show(cb, text, kb([("🔴 Disable" if c.active else "🟢 Enable", f"pm:t:{cid}"), ("🗑 Delete", f"pm:d:{cid}")],
-                            [("⬅️ Back", "pm:l")]))
+                            [("🙈 Hide from app" if c.listed else "👁 Show in app", f"pm:s:{cid}")], [("⬅️ Back", "pm:l")]))
+
+
+@router.callback_query(F.data.regexp(r"^pm:s:\d+$"))
+async def promo_listed(cb: CallbackQuery):
+    cid = int(cb.data.split(":")[2])
+    async with Session() as s:
+        c = await s.get(PromoCode, cid)
+        c.listed = not c.listed
+        await s.commit()
+    await promo_view(cb)
 
 
 @router.callback_query(F.data.regexp(r"^pm:(t|d):\d+$"))
@@ -509,6 +571,13 @@ async def promo_add_value(m: Message, state: FSMContext):
             pc.ends_at = to_date(t[3], end=True)
         if len(t) > 4 and t[4] != "-":
             pc.starts_at = to_date(t[4])
+        for word in t[5:]:
+            if word.lower() == "public":
+                pc.listed = True
+            elif word.lower().startswith("peruser="):
+                pc.max_uses_per_user = to_int(word.split("=", 1)[1], 1, 1000)
+            else:
+                raise ValueError(f"Unknown option: {word}\n" + PROMO_HELP)
         async with Session() as s:
             if await s.scalar(select(PromoCode.id).where(PromoCode.code == pc.code)):
                 raise ValueError("This code already exists.")
@@ -572,6 +641,7 @@ async def reward_add_value(m: Message, state: FSMContext):
 
 
 # ---------- orders ----------
+LABEL = {"paid": "to process", "delivered": "completed"}
 ICON = {"pending": "⏳", "paid": "💳", "delivering": "📤", "delivered": "✅", "refunded": "↩️", "expired": "⌛"}
 
 
@@ -607,12 +677,18 @@ async def order_view(ev, oid: int):
         u = await s.get(User, o.user_id) if o else None
     if not o:
         return await show(ev, "Order not found.", kb(BACK))
-    text = (f"<b>Order #{o.id}</b> {ICON[o.status]} {o.status}\nProduct: {html.escape(p.title)}\n"
+    text = (f"<b>Order #{o.id}</b> {ICON[o.status]} {LABEL.get(o.status, o.status)}\nProduct: {html.escape(p.title)}\n"
             f"Customer: <code>{u.id}</code> @{u.username or '-'}\nPaid: ⭐{o.price_paid} (list ⭐{o.list_price})\n"
             f"Created: {o.created_at:%Y-%m-%d %H:%M} UTC\nCharge: <code>{o.charge_id or '-'}</code>\nDeliveries: {o.delivery_count}")
     rows = []
+    if o.status == "paid":
+        rows.append([("✅ Mark as done", f"od:ok:{o.id}")])
+        if p.file_id or p.delivery_text:
+            rows.append([("📤 Send file & done", f"od:sf:{o.id}")])
     if o.status in LIVE:
-        rows.append([("↩️ Refund", f"od:rf:{o.id}"), ("📤 Re-send", f"od:rs:{o.id}")])
+        rows.append([("💬 Message customer", f"od:msg:{o.id}"), ("↩️ Refund", f"od:rf:{o.id}")])
+    if o.status == "delivered" and (p.file_id or p.delivery_text):
+        rows.append([("📤 Re-send file", f"od:rs:{o.id}")])
     rows.append([("👤 Customer", f"us:v:{u.id}"), ("⬅️ Orders", "od:l:0")])
     await show(ev, text, kb(*rows))
 
@@ -669,6 +745,73 @@ async def order_find_value(m: Message, state: FSMContext):
     if t.isdigit():
         return await orders_page(m, 0, int(t))
     await m.answer("Not understood. Use #123 or a numeric Telegram ID.")
+
+
+async def send_order_ticket(oid: int):
+    """After a confirmed payment every admin receives a ticket to fulfil the order by hand."""
+    async with Session() as s:
+        o = await s.get(Order, oid)
+        p = await s.get(Product, o.product_id)
+        u = await s.get(User, o.user_id)
+        promo = await s.get(PromoCode, o.promo_id) if o.promo_id else None
+    name = " ".join(x for x in (u.first_name, u.last_name) if x) or "-"
+    units = ""
+    if p.stock is not None:
+        async with Session() as s2:
+            left = max(0, p.stock - (await units_taken(s2, [p.id])).get(p.id, 0))
+        units = f"\n📦 Units left: {left}" + (" ⚠️ SOLD OUT" if left == 0 else "")
+    text = (f"🧾 <b>New order #{o.id}</b> · to process\n\n📦 {html.escape(p.title)}\n"
+            f"💰 ⭐{o.price_paid}" + (f" (code {promo.code})" if promo else "") + units + "\n"
+            f"👤 {html.escape(name)} · @{u.username or '-'} · <code>{u.id}</code>\n"
+            f'💬 <a href="tg://user?id={u.id}">Open chat</a>\n🕒 {o.paid_at:%Y-%m-%d %H:%M} UTC')
+    rows = [[("✅ Mark as done", f"od:ok:{o.id}")]]
+    if p.file_id or p.delivery_text:
+        rows.append([("📤 Send file & done", f"od:sf:{o.id}")])
+    rows.append([("💬 Message customer", f"od:msg:{o.id}"), ("↩️ Refund", f"od:rf:{o.id}")])
+    for aid in settings.admin_id_list:
+        try:
+            await bot.send_message(aid, text, reply_markup=kb(*rows))
+        except Exception:
+            log.warning("Could not send the order ticket to admin %s", aid)
+
+
+@router.callback_query(F.data.regexp(r"^od:(ok|sf):\d+$"))
+async def order_complete(cb: CallbackQuery):
+    _, act, oid = cb.data.split(":")
+    try:
+        await complete_order(bot, int(oid), send_file=(act == "sf"))
+    except ShopError as e:
+        return await cb.answer(str(e), show_alert=True)
+    except Exception as e:
+        log.exception("complete_order failed")
+        return await cb.answer(f"Failed: {e}"[:190], show_alert=True)
+    await cb.answer("Done. The customer was notified.")
+    try:
+        await cb.message.edit_text(f"{cb.message.html_text}\n\n✅ <b>Completed</b> by {html.escape(cb.from_user.full_name)}",
+                                   reply_markup=kb([("↩️ Refund", f"od:rf:{oid}")]))
+    except TelegramBadRequest:
+        pass
+
+
+@router.callback_query(F.data.regexp(r"^od:msg:\d+$"))
+async def order_message_start(cb: CallbackQuery, state: FSMContext):
+    await state.set_state(Form.msg_customer)
+    await state.update_data(oid=int(cb.data.split(":")[2]))
+    await cb.answer()
+    await cb.message.answer("Send the message for the customer (/cancel to abort).")
+
+
+@router.message(Form.msg_customer)
+async def order_message_send(m: Message, state: FSMContext):
+    d = await state.get_data()
+    async with Session() as s:
+        o = await s.get(Order, d["oid"])
+    await state.clear()
+    try:
+        await bot.send_message(o.user_id, f"💬 <b>About your order #{o.id}</b>\n\n{html.escape(m.text or '')}")
+        await m.answer("✅ Message sent.")
+    except Exception:
+        await m.answer("⚠️ Couldn't reach the customer (they may have blocked the bot).")
 
 
 # ---------- users ----------
@@ -749,3 +892,52 @@ async def ticket_reply_send(m: Message, state: FSMContext):
         await m.answer("✅ Reply sent.")
     except Exception:
         await m.answer("⚠️ Couldn't reach the customer (they may have blocked the bot).")
+
+
+# ---------- Lucky Wheel (probabilities) ----------
+@router.callback_query(F.data == "wh:l")
+async def wheel_list(cb: CallbackQuery, state: FSMContext):
+    await state.clear()
+    async with Session() as s:
+        rows = list(await s.scalars(select(WheelPrize).order_by(WheelPrize.position, WheelPrize.id)))
+    total = sum(p.weight for p in rows if p.active) or 1
+    def label(p):
+        return f"{p.value}% off" if p.kind == "discount" else f"{p.value} points"
+    btn = [[(f"{'🟢' if p.active else '⚪'} {label(p)} · {p.weight} ({p.weight * 100 / total:.1f}%)" if p.active
+             else f"⚪ {label(p)} · off", f"wh:v:{p.id}")] for p in rows]
+    await show(cb, "🎡 <b>Lucky Wheel</b>\nChance of a prize = its weight / total weight of active prizes.", kb(*btn, BACK))
+
+
+@router.callback_query(F.data.regexp(r"^wh:(v|t):\d+$"))
+async def wheel_view(cb: CallbackQuery):
+    _, act, pid = cb.data.split(":")
+    async with Session() as s:
+        p = await s.get(WheelPrize, int(pid))
+        if act == "t":
+            p.active = not p.active
+            await s.commit()
+    label = f"{p.value}% off" if p.kind == "discount" else f"{p.value} points"
+    await show(cb, f"<b>{label}</b>\nWeight: {p.weight}\nStatus: {'active' if p.active else 'off'}",
+               kb([("✏️ Weight", f"wh:w:{pid}"), ("🔴 Disable" if p.active else "🟢 Enable", f"wh:t:{pid}")], [("⬅️ Wheel", "wh:l")]))
+
+
+@router.callback_query(F.data.regexp(r"^wh:w:\d+$"))
+async def wheel_weight_ask(cb: CallbackQuery, state: FSMContext):
+    await state.set_state(Form.wheel_weight)
+    await state.update_data(pid=int(cb.data.split(":")[2]))
+    await show(cb, "Send the new weight (0–1000). Higher = more likely. 0 = never.\n\n/cancel to abort.")
+
+
+@router.message(Form.wheel_weight)
+async def wheel_weight_set(m: Message, state: FSMContext):
+    d = await state.get_data()
+    try:
+        w = to_int((m.text or "").strip(), 0, 1000)
+    except ValueError as e:
+        return await m.answer(f"⚠️ {e}")
+    async with Session() as s:
+        p = await s.get(WheelPrize, d["pid"])
+        p.weight = w
+        await s.commit()
+    await state.clear()
+    await m.answer("✅ Saved.", reply_markup=kb([("⬅️ Wheel", "wh:l")]))

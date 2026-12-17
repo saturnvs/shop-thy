@@ -5,11 +5,12 @@ import secrets
 from datetime import timedelta
 
 from aiogram import Bot
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import settings
 from .db import Session
+from .rules import apply_delta
 from .models import (Category, Order, PointsLedger, Product, PromoCode, Reward, Transaction, User, utcnow)
 
 log = logging.getLogger("shop")
@@ -29,6 +30,32 @@ def effective_price(p: Product, now=None) -> tuple[int, int, bool]:
             and (p.sale_ends_at is None or now <= p.sale_ends_at)):
         return p.sale_price, p.price, True
     return p.price, p.price, False
+
+
+def availability(p: Product, taken: int = 0, now=None) -> tuple[str, int | None]:
+    """('ok'|'soon'|'ended'|'sold_out', units_left). Everything is unlimited unless a stock or dates are set."""
+    now = now or utcnow()
+    left = None if p.stock is None else max(0, p.stock - taken)
+    if p.available_from and now < p.available_from:
+        return "soon", left
+    if p.available_until and now > p.available_until:
+        return "ended", left
+    if left is not None and left <= 0:
+        return "sold_out", left
+    return "ok", left
+
+
+async def units_taken(s: AsyncSession, product_ids: list[int]) -> dict[int, int]:
+    """Units sold or reserved (paid/completed orders + unpaid orders still inside their payment window)."""
+    if not product_ids:
+        return {}
+    cutoff = utcnow() - timedelta(minutes=settings.order_ttl_minutes)
+    rows = await s.execute(
+        select(Order.product_id, func.count(Order.id)).where(
+            Order.product_id.in_(product_ids),
+            or_(Order.status.in_(LIVE), and_(Order.status == "pending", Order.created_at > cutoff)))
+        .group_by(Order.product_id))
+    return {pid: n for pid, n in rows}
 
 
 def is_new(p: Product, now=None) -> bool:
@@ -52,6 +79,11 @@ async def validate_promo(s: AsyncSession, code: str, user_id: int, product: Prod
         raise ShopError("This code has reached its usage limit.")
     if pc.product_id and pc.product_id != product.id:
         raise ShopError("This code doesn't apply to this product.")
+    if pc.max_uses_per_user is not None:
+        used = await s.scalar(select(func.count()).select_from(Order).where(
+            Order.user_id == user_id, Order.promo_id == pc.id, Order.status.in_(LIVE)))
+        if (used or 0) >= pc.max_uses_per_user:
+            raise ShopError("You already used this code.")
     return pc, apply_percent(price, pc.percent)
 
 
@@ -68,9 +100,24 @@ async def upsert_user(s: AsyncSession, data: dict) -> User:
     return u
 
 
-async def add_points(s: AsyncSession, user: User, delta: int, reason: str):
-    user.points = max(0, (user.points or 0) + delta)
-    s.add(PointsLedger(user_id=user.id, delta=delta, reason=reason))
+async def add_points(s: AsyncSession, user: User, delta: int, reason: str, kind: str = "misc",
+                     ref: str | None = None, clamp: bool = False) -> PointsLedger | None:
+    """The only place a points balance changes (the caller must hold the user's row lock).
+    Never goes negative (ShopError, or clamped to 0 when clamp=True). Returns the ledger row,
+    or None when this (kind, ref) reward was already granted -> rewards can't be duplicated."""
+    if ref is not None and await s.scalar(select(PointsLedger.id).where(
+            PointsLedger.user_id == user.id, PointsLedger.kind == kind, PointsLedger.ref == ref)):
+        return None
+    before = user.points or 0
+    try:
+        user.points = apply_delta(before, delta, clamp)
+    except ValueError:
+        raise ShopError("Not enough points.")
+    row = PointsLedger(user_id=user.id, delta=user.points - before, reason=reason[:160], kind=kind, ref=ref,
+                       balance_after=user.points)
+    s.add(row)
+    await s.flush()
+    return row
 
 
 async def daily_checkin(s: AsyncSession, user_id: int) -> int:
@@ -79,21 +126,22 @@ async def daily_checkin(s: AsyncSession, user_id: int) -> int:
     if u.last_checkin and u.last_checkin.date() == now.date():
         raise ShopError("You already claimed today's bonus. Come back tomorrow.")
     u.last_checkin = now
-    await add_points(s, u, settings.checkin_points, "Daily check-in bonus")
+    await add_points(s, u, settings.checkin_points, "Daily check-in bonus", kind="checkin", ref=now.date().isoformat())
     return settings.checkin_points
 
 
-async def redeem_reward(s: AsyncSession, user_id: int, reward_id: int) -> str:
+async def redeem_reward(s: AsyncSession, user_id: int, reward_id: int, request_id: str) -> str:
+    """Spend points on a reward (a personal single-use discount code). request_id makes retries harmless."""
     u = await s.scalar(select(User).where(User.id == user_id).with_for_update())
     r = await s.get(Reward, reward_id)
     if not r or not r.active:
         raise ShopError("This reward is no longer available.")
-    if u.points < r.cost_points:
-        raise ShopError("Not enough points.")
+    row = await add_points(s, u, -r.cost_points, f"Reward: {r.name}", kind="reward", ref=request_id[:64])
+    if row is None:
+        raise ShopError("This request was already processed.")
     code = "R" + secrets.token_hex(4).upper()
-    s.add(PromoCode(code=code, percent=r.percent, max_uses=1, owner_user_id=u.id,
+    s.add(PromoCode(code=code, percent=r.percent, max_uses=1, owner_user_id=u.id, listed=False,
                     ends_at=utcnow() + timedelta(days=30)))
-    await add_points(s, u, -r.cost_points, f"Redeemed: {r.name}")
     return code
 
 
@@ -117,11 +165,10 @@ async def claim_free(s: AsyncSession, user: User, product_id: int) -> Order:
 
 # ---------- orders (legacy paid flow, no longer reachable from the Mini App) ----------
 async def create_order(s: AsyncSession, user: User, product_id: int, promo_code: str | None):
-    p = await s.get(Product, product_id)
+    # lock the product row so two buyers can't take the last unit at the same time
+    p = await s.scalar(select(Product).where(Product.id == product_id).with_for_update())
     if not p or not p.active or p.deleted:
         raise ShopError("This product is not available.")
-    if not p.file_id and not p.delivery_text:
-        raise ShopError("This product is not ready for sale yet.")
     owned = await s.scalar(select(Order.id).where(Order.user_id == user.id, Order.product_id == p.id,
                                                   Order.status.in_(LIVE)).limit(1))
     if owned:
@@ -130,6 +177,12 @@ async def create_order(s: AsyncSession, user: User, product_id: int, promo_code:
     await s.execute(update(Order).where(Order.user_id == user.id, Order.product_id == p.id,
                                         Order.status == "pending").values(status="expired"))
     price, list_price, _ = effective_price(p)
+    if price < 1:
+        raise ShopError("This product is not for sale yet.")
+    state, _ = availability(p, (await units_taken(s, [p.id])).get(p.id, 0))
+    if state != "ok":
+        raise ShopError({"soon": "This product is not on sale yet.", "ended": "This product is no longer available.",
+                         "sold_out": "This product is sold out."}[state])
     promo = None
     if promo_code and promo_code.strip():
         promo, price = await validate_promo(s, promo_code, user.id, p, price)
@@ -153,6 +206,8 @@ async def check_pre_checkout(s: AsyncSession, order_id: int, user_id: int, amoun
         return "This invoice expired. Please start a new order."
     p = await s.get(Product, o.product_id)
     if not p or not p.active or p.deleted:
+        return "This product is no longer available."
+    if p.available_until and utcnow() > p.available_until:
         return "This product is no longer available."
     if o.promo_id:
         pc = await s.get(PromoCode, o.promo_id)
@@ -181,11 +236,14 @@ async def confirm_payment(s: AsyncSession, order_id: int, user_id: int, amount: 
     u = await s.scalar(select(User).where(User.id == user_id).with_for_update())
     o.points_earned = int(amount * settings.points_per_star)
     if o.points_earned:
-        await add_points(s, u, o.points_earned, f"Order #{o.id}")
+        await add_points(s, u, o.points_earned, f"Order #{o.id}", kind="order", ref=f"order:{o.id}")
     n = await s.scalar(select(func.count()).select_from(Order).where(Order.user_id == user_id, Order.status.in_(LIVE)))
     n = (n or 0) + 1
     if settings.loyalty_every_n_orders and n % settings.loyalty_every_n_orders == 0:
-        await add_points(s, u, settings.loyalty_bonus_points, f"Loyalty bonus ({n} orders)")
+        await add_points(s, u, settings.loyalty_bonus_points, f"Loyalty bonus ({n} orders)", kind="loyalty_bonus", ref=f"n:{n}")
+    if settings.bonus_spins_per_order > 0:
+        from .loyalty import grant_spin  # local import: loyalty imports this module
+        await grant_spin(s, user_id, settings.bonus_spins_per_order, "bonus", f"order:{o.id}")
     await s.flush()
     return "ok", o
 
@@ -232,15 +290,40 @@ async def resend_order(bot: Bot, s: AsyncSession, user_id: int, order_id: int):
     o = await s.get(Order, order_id)
     if not o or o.user_id != user_id or o.status not in ("paid", "delivering", "delivered"):
         raise ShopError("Order not found.")
-    if o.status == "paid":
-        await deliver_order(bot, o.id)
-        return
+    if o.status in ("paid", "delivering"):
+        raise ShopError("Your order is still being processed. An admin will complete it soon.")
     if o.delivery_count >= 20:
         raise ShopError("Download limit reached. Contact support.")
     p = await s.get(Product, o.product_id)
+    if not p.file_id and not p.delivery_text:
+        raise ShopError("This order has no file to send.")
     await _send_product(bot, user_id, p, o.id)
     o.delivery_count += 1
     await s.commit()
+
+
+async def complete_order(bot: Bot, order_id: int, send_file: bool = False) -> Order:
+    """An admin fulfils a paid order by hand; optionally the product's file/text is sent too."""
+    async with Session() as s:
+        o = await s.scalar(select(Order).where(Order.id == order_id).with_for_update())
+        if not o or o.status != "paid":
+            raise ShopError("This order is not waiting for processing.")
+        p = await s.get(Product, o.product_id)
+        if send_file:
+            if not p.file_id and not p.delivery_text:
+                raise ShopError("This product has no file to send.")
+            await _send_product(bot, o.user_id, p, o.id)
+            o.delivery_count += 1
+        o.status, o.delivered_at = "delivered", utcnow()
+        from .loyalty import reward_referrer
+        await reward_referrer(s, o)   # first completed order of an invited friend -> points for the referrer
+        await s.commit()
+    if not send_file:
+        try:
+            await bot.send_message(o.user_id, f"✅ <b>Order #{o.id} is complete!</b>\n{html.escape(p.title)}")
+        except Exception:
+            log.warning("Could not notify user %s about order %s", o.user_id, o.id)
+    return o
 
 
 # ---------- refunds ----------
@@ -252,9 +335,11 @@ async def refund_order(bot: Bot, order_id: int) -> Order:
         await bot.refund_star_payment(user_id=o.user_id, telegram_payment_charge_id=o.charge_id)
         o.status, o.refunded_at = "refunded", utcnow()
         s.add(Transaction(order_id=o.id, user_id=o.user_id, kind="refund", amount=o.price_paid, charge_id=o.charge_id))
-        u = await s.get(User, o.user_id)
+        u = await s.scalar(select(User).where(User.id == o.user_id).with_for_update())
         if o.points_earned:
-            await add_points(s, u, -o.points_earned, f"Refund of order #{o.id}")
+            await add_points(s, u, -o.points_earned, f"Refund of order #{o.id}", kind="order_refund", ref=f"order:{o.id}", clamp=True)
+        from .loyalty import revoke_bonus_spin
+        await revoke_bonus_spin(s, o)
         await s.commit()
     try:
         await bot.send_message(o.user_id, f"↩️ Order #{o.id} was refunded: ⭐ {o.price_paid} returned to your balance.")

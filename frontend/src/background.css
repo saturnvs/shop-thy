@@ -1,0 +1,29 @@
+/* Cosmic chrome background: a slow pan across the image (so the chrome swirls at the edges drift into view on a
+   portrait phone), twinkling stars, and softer theme glows on top. Loops forever. */
+.bg-image { position: absolute; inset: -6%; background-size: cover; background-position: center; will-change: transform;
+  animation: bg-pan 48s ease-in-out infinite alternate; }
+@keyframes bg-pan {
+  0%   { transform: scale(1.5) translate3d(-9%, 1%, 0); }
+  50%  { transform: scale(1.62) translate3d(0%, -2.5%, 0); }
+  100% { transform: scale(1.5) translate3d(9%, 1.5%, 0); }
+}
+.bg-root.has-image .bg-blob { opacity: .2; }
+.bg-root.has-image .bg-grid { opacity: .5; }
+.bg-root.has-image .bg-grain { opacity: .05; }
+.bg-star { position: absolute; border-radius: 9999px; background: #fff; opacity: 0;
+  box-shadow: 0 0 6px 1px rgb(255 255 255 / .8), 0 0 14px 2px rgb(var(--c-neon) / .35); animation: twinkle ease-in-out infinite; }
+@keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(.5); } 50% { opacity: .95; transform: scale(1.25); } }
+
+/* The logo video has a black background: "screen" blending makes the black transparent over the cosmic background. */
+.logo-media { mix-blend-mode: screen; height: 2.9rem; max-width: 12rem; }
+
+/* ---------- Christmas theme: falling snow and a blinking string of lights ---------- */
+.flake { position: absolute; top: -12px; border-radius: 9999px; background: #fff; opacity: 0; filter: blur(.4px);
+  box-shadow: 0 0 6px rgb(255 255 255 / .7); animation: snow-fall linear infinite; }
+@keyframes snow-fall { 0% { transform: translate3d(0, -10px, 0); opacity: 0; } 10% { opacity: .9; } 100% { transform: translate3d(var(--dx), 105vh, 0); opacity: .25; } }
+.lights { position: absolute; left: 0; right: 0; top: 0; height: 1.1rem; display: flex; justify-content: space-around; align-items: flex-end; padding: 0 .4rem; }
+.lights::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: rgb(255 255 255 / .18); }
+.lights i { width: .55rem; height: .75rem; border-radius: 50% 50% 55% 55%; background: #ff3b4e; box-shadow: 0 0 10px 2px #ff3b4e; animation: bulb-blink 1.8s ease-in-out infinite; }
+.lights i:nth-child(3n+2) { background: #ffd35a; box-shadow: 0 0 10px 2px #ffd35a; }
+.lights i:nth-child(3n) { background: #3be28a; box-shadow: 0 0 10px 2px #3be28a; }
+@keyframes bulb-blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }

@@ -1,0 +1,28 @@
+/* Lucky Wheel, promo codes and loyalty panels. Uses only theme variables, so every theme works. */
+.wheel-wrap { position: relative; width: min(82vw, 21rem); margin: 0 auto; aspect-ratio: 1; }
+.wheel-glow { position: absolute; inset: -10%; border-radius: 50%; background: radial-gradient(circle, rgb(var(--c-neon) / calc(.35 * var(--glow))), transparent 68%); animation: breathe-glow 3.4s ease-in-out infinite; }
+@keyframes breathe-glow { 50% { transform: scale(1.08); opacity: .75; } }
+.wheel-disc { position: absolute; inset: 0; will-change: transform; filter: drop-shadow(0 12px 28px rgb(0 0 0 / .6)); }
+.wheel-disc.spinning { transition: transform 5.2s cubic-bezier(.12, .72, .1, 1); }
+.wheel-ring { fill: none; stroke: rgb(var(--c-bone) / .75); stroke-width: 4; }
+.wheel-ring2 { fill: none; stroke: rgb(var(--c-neon) / .6); stroke-width: 1.5; }
+.wheel-bulb { fill: rgb(var(--c-bone)); animation: bulb 1.2s ease-in-out infinite; }
+.wheel-bulb:nth-child(even) { animation-delay: -.6s; }
+@keyframes bulb { 50% { opacity: .25; } }
+.wheel-seg-text { font-family: var(--font-display); font-weight: 800; font-size: 13px; fill: rgb(var(--c-on)); text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+.wheel-hub { position: absolute; left: 50%; top: 50%; width: 22%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; z-index: 2;
+  background: radial-gradient(circle at 32% 28%, #fff, rgb(var(--c-bone)) 30%, rgb(var(--c-ash)) 100%); box-shadow: 0 0 0 4px rgb(var(--c-void)), 0 0 24px rgb(var(--c-neon) / .55); display: grid; place-items: center; }
+.wheel-hub span { font-family: var(--font-display); font-weight: 900; font-size: .6rem; letter-spacing: .1em; color: rgb(var(--c-void)); }
+.wheel-pointer { position: absolute; left: 50%; top: -3%; width: 11%; aspect-ratio: .8; transform: translateX(-50%); z-index: 3; background: linear-gradient(180deg, #fff, rgb(var(--c-neon))); clip-path: polygon(50% 100%, 0 0, 100% 0); filter: drop-shadow(0 0 8px rgb(var(--c-neon) / .9)); }
+.wheel-pointer.tick { animation: tick .12s ease-out; }
+@keyframes tick { 40% { transform: translateX(-50%) rotate(-14deg); } }
+.result-card { animation: pop-in .6s cubic-bezier(.2, 1.5, .4, 1) both; text-align: center; }
+@keyframes pop-in { from { opacity: 0; transform: scale(.7) translateY(20px); } to { opacity: 1; transform: none; } }
+.promo-card { display: flex; gap: .9rem; align-items: stretch; padding: 0; overflow: hidden; }
+.promo-pct { display: grid; place-items: center; min-width: 5.2rem; padding: 1rem .5rem; font-family: var(--font-display); font-weight: 900; font-size: 1.5rem; color: rgb(var(--c-on)); background: linear-gradient(160deg, rgb(var(--c-neon)), rgb(var(--c-ember))); position: relative; }
+.promo-pct::after { content: ''; position: absolute; right: -.45rem; top: 0; bottom: 0; width: .9rem; background: radial-gradient(circle at 0 50%, transparent .42rem, rgb(var(--c-panel)) .45rem) 0 0/100% .9rem repeat-y; }
+.promo-dim { opacity: .55; filter: grayscale(.6); }
+.code-chip { font-family: var(--font-display); font-weight: 800; letter-spacing: .12em; font-size: 1.05rem; }
+.stat-box { text-align: center; padding: .7rem .3rem; border-radius: 1.1rem; border: 1px solid rgb(var(--c-neon) / .2); background: rgb(var(--c-neon) / .06); }
+.ledger-row { display: flex; align-items: center; justify-content: space-between; padding: .7rem 1rem; }
+.ledger-row + .ledger-row { border-top: 1px solid rgb(var(--c-neon) / .12); }

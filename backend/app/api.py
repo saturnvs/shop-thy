@@ -3,18 +3,23 @@ import html
 import mimetypes
 from pathlib import Path
 
+from aiogram.types import LabeledPrice
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .botinstance import bot, notify_admins
 from .config import settings
 from .db import get_db
-from .models import Category, Favorite, Order, Product, Ticket, User
+from . import loyalty
+from .models import Category, Favorite, Order, PointsLedger, Product, Reward, Ticket, User
+from .rules import referral_link
 from .security import RateLimiter, validate_init_data
-from .services import LIVE, ShopError, claim_free, deliver_order, is_new, resend_order, upsert_user
+from .services import (LIVE, ShopError, availability, create_order, effective_price, is_new, resend_order, units_taken,
+                       redeem_reward, upsert_user, validate_promo)
 
 router = APIRouter(prefix="/api")
 order_limiter = RateLimiter(settings.orders_per_10min, 600)
@@ -35,17 +40,32 @@ async def auth(authorization: str = Header(default=""), db: AsyncSession = Depen
     return user
 
 
-def product_dto(p: Product, favs: set[int], owned: set[int]) -> dict:
+def product_dto(p: Product, favs: set[int], owned: dict[int, str], taken: int = 0) -> dict:
+    price, list_price, on_sale = effective_price(p)
+    state, left = availability(p, taken)
     return dict(
         id=p.id, title=p.title, description=p.description, category_id=p.category_id,
-        is_new=is_new(p), media_type=p.media_type,
+        price=price, original_price=list_price if on_sale else None,
+        discount_percent=round((1 - price / list_price) * 100) if on_sale and list_price else 0, on_sale=on_sale,
+        is_new=is_new(p), media_type=p.media_type, deliverable=bool(p.file_id or p.delivery_text),
         media_url=f"/api/products/{p.id}/media?v={p.media_unique_id}" if p.media_file_id else None,
-        favorite=p.id in favs, owned=p.id in owned)
+        favorite=p.id in favs, owned=p.id in owned, order_status=owned.get(p.id),
+        availability=state, stock_left=left,
+        available_from=p.available_from.isoformat() if p.available_from else None,
+        available_until=p.available_until.isoformat() if p.available_until else None)
+
+
+async def _dtos(db: AsyncSession, rows, uid: int) -> list[dict]:
+    favs, owned = await _user_sets(db, uid)
+    taken = await units_taken(db, [p.id for p in rows if p.stock is not None])
+    return [product_dto(p, favs, owned, taken.get(p.id, 0)) for p in rows]
 
 
 async def _user_sets(db: AsyncSession, uid: int):
     favs = set((await db.scalars(select(Favorite.product_id).where(Favorite.user_id == uid))).all())
-    owned = set((await db.scalars(select(Order.product_id).where(Order.user_id == uid, Order.status.in_(LIVE)))).all())
+    rows = (await db.execute(select(Order.product_id, Order.status).where(Order.user_id == uid, Order.status.in_(LIVE))
+                             .order_by(Order.id))).all()
+    owned = {pid: status for pid, status in rows}  # latest order wins
     return favs, owned
 
 
@@ -53,7 +73,7 @@ async def _user_sets(db: AsyncSession, uid: int):
 async def me(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
     n = await db.scalar(select(func.count(Order.id)).where(Order.user_id == user.id, Order.status.in_(LIVE)))
     return dict(id=user.id, username=user.username, first_name=user.first_name,
-                downloads=n or 0, shop_name=settings.shop_name, support_username=settings.support_username)
+                downloads=n or 0, points=user.points, shop_name=settings.shop_name, support_username=settings.support_username)
 
 
 @router.get("/categories")
@@ -71,8 +91,7 @@ async def products(category: int | None = None, q: str | None = None, user: User
     if q:
         stmt = stmt.where(Product.title.ilike(f"%{q.strip()[:60]}%"))
     rows = (await db.scalars(stmt.order_by(Product.created_at.desc()).limit(200))).all()
-    favs, owned = await _user_sets(db, user.id)
-    return [product_dto(p, favs, owned) for p in rows]
+    return await _dtos(db, rows, user.id)
 
 
 @router.get("/products/{pid}")
@@ -80,8 +99,7 @@ async def product(pid: int, user: User = Depends(auth), db: AsyncSession = Depen
     p = await db.get(Product, pid)
     if not p or not p.active or p.deleted:
         raise HTTPException(404, "Product not found.")
-    favs, owned = await _user_sets(db, user.id)
-    return product_dto(p, favs, owned)
+    return (await _dtos(db, [p], user.id))[0]
 
 
 @router.get("/products/{pid}/media")
@@ -98,28 +116,25 @@ async def media(pid: int, db: AsyncSession = Depends(get_db)):
     return FileResponse(path, media_type=mime, headers={"Cache-Control": "public, max-age=604800"})
 
 
-@router.post("/products/{pid}/get")
-async def get_free(pid: int, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
-    """Free download: sends the product's file to the user's bot chat. No payment involved."""
+class OrderIn(BaseModel):
+    product_id: int
+    promo_code: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/orders")
+async def new_order(body: OrderIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    """Creates an order with a server-side price and returns a Telegram Stars invoice link."""
     if not order_limiter.hit(user.id):
         raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
     try:
-        order = await claim_free(db, user, pid)
+        order, p = await create_order(db, user, body.product_id, body.promo_code)
     except ShopError as e:
         raise HTTPException(400, str(e))
     await db.commit()
-    fail = HTTPException(502, "Couldn't send the file. Start the bot chat first, then try again.")
-    if order.status == "paid":
-        if not await deliver_order(bot, order.id):
-            raise fail
-    else:
-        try:
-            await resend_order(bot, db, user.id, order.id)
-        except ShopError as e:
-            raise HTTPException(400, str(e))
-        except Exception:
-            raise fail
-    return dict(order_id=order.id, delivered=True)
+    link = await bot.create_invoice_link(
+        title=p.title[:32], description=(p.description or p.title)[:255], payload=f"order:{order.id}",
+        currency="XTR", prices=[LabeledPrice(label=p.title[:32], amount=order.price_paid)])
+    return dict(order_id=order.id, invoice_link=link, price=order.price_paid)
 
 
 @router.get("/orders")
@@ -127,7 +142,7 @@ async def my_orders(user: User = Depends(auth), db: AsyncSession = Depends(get_d
     rows = (await db.execute(select(Order, Product.title).join(Product, Product.id == Order.product_id)
                              .where(Order.user_id == user.id, Order.status != "expired")
                              .order_by(Order.id.desc()).limit(100))).all()
-    return [dict(id=o.id, product_id=o.product_id, title=t, status=o.status,
+    return [dict(id=o.id, product_id=o.product_id, title=t, price=o.price_paid, status=o.status,
                  created_at=o.created_at.isoformat()) for o, t in rows]
 
 
@@ -154,8 +169,7 @@ async def resend(oid: int, user: User = Depends(auth), db: AsyncSession = Depend
 async def favorites(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
     rows = (await db.scalars(select(Product).join(Favorite, Favorite.product_id == Product.id)
                              .where(Favorite.user_id == user.id, Product.active, ~Product.deleted))).all()
-    favs, owned = await _user_sets(db, user.id)
-    return [product_dto(p, favs, owned) for p in rows]
+    return await _dtos(db, rows, user.id)
 
 
 @router.post("/favorites/{pid}")
@@ -188,3 +202,107 @@ async def support(body: SupportIn, user: User = Depends(auth), db: AsyncSession 
         except Exception:
             pass
     return {"ticket": t.id}
+
+
+# ====================== loyalty points, Lucky Wheel, referrals, promo codes ======================
+loyalty_limiter = RateLimiter(30, 60)
+RequestId = Field(min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class RequestIn(BaseModel):
+    request_id: str = RequestId   # client-generated UUID: a retried request can never be applied twice
+
+
+async def _commit_or_400(db: AsyncSession, work):
+    """Runs one loyalty operation as a single transaction."""
+    try:
+        result = await work()
+        await db.commit()
+        return result
+    except ShopError as e:
+        await db.rollback()
+        raise HTTPException(400, str(e))
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409, "Something went wrong. Please try again.")
+
+
+@router.get("/points")
+async def points(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    rows = await db.scalars(select(PointsLedger).where(PointsLedger.user_id == user.id).order_by(PointsLedger.id.desc()).limit(100))
+    return dict(balance=user.points, per_star=settings.points_per_star, bonus_spins=settings.bonus_spins_per_order,
+                history=[dict(delta=r.delta, kind=r.kind, reason=r.reason, ref=r.ref, balance=r.balance_after, at=r.created_at.isoformat()) for r in rows])
+
+
+@router.get("/rewards")
+async def rewards(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    items = await db.scalars(select(Reward).where(Reward.active).order_by(Reward.cost_points))
+    return dict(balance=user.points, rewards=[dict(id=r.id, name=r.name, description=r.description, cost=r.cost_points, percent=r.percent) for r in items])
+
+
+@router.post("/rewards/{rid}/redeem")
+async def redeem(rid: int, body: RequestIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    if not loyalty_limiter.hit(user.id):
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+    code = await _commit_or_400(db, lambda: redeem_reward(db, user.id, rid, body.request_id))
+    return dict(code=code)
+
+
+@router.get("/wheel")
+async def wheel(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    return await loyalty.wheel_state(db, user)
+
+
+@router.post("/wheel/spin")
+async def wheel_spin(body: RequestIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    if not loyalty_limiter.hit(user.id):
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+    return await _commit_or_400(db, lambda: loyalty.spin(db, user.id, body.request_id))
+
+
+@router.post("/wheel/buy-spin")
+async def wheel_buy(body: RequestIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    if not loyalty_limiter.hit(user.id):
+        raise HTTPException(429, "Too many attempts. Please wait a few minutes.")
+    return await _commit_or_400(db, lambda: loyalty.buy_spin(db, user.id, body.request_id))
+
+
+_bot_username: str | None = None
+
+
+async def _username() -> str:
+    global _bot_username
+    if settings.bot_username:
+        return settings.bot_username
+    if not _bot_username:
+        _bot_username = (await bot.get_me()).username or ""
+    return _bot_username
+
+
+@router.get("/referral")
+async def referral(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    stats = await loyalty.referral_stats(db, user.id)
+    return dict(link=referral_link(await _username(), user.id), **stats)
+
+
+@router.get("/promos")
+async def promos(user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    return await loyalty.promos_for_user(db, user.id)
+
+
+class PromoCheckIn(BaseModel):
+    product_id: int
+    code: str = Field(max_length=40)
+
+
+@router.post("/promo/check")
+async def promo_check(body: PromoCheckIn, user: User = Depends(auth), db: AsyncSession = Depends(get_db)):
+    p = await db.get(Product, body.product_id)
+    if not p or not p.active or p.deleted:
+        raise HTTPException(404, "Product not found.")
+    price, _, _ = effective_price(p)
+    try:
+        pc, final = await validate_promo(db, body.code, user.id, p, price)
+    except ShopError as e:
+        raise HTTPException(400, str(e))
+    return dict(percent=pc.percent, price=final)

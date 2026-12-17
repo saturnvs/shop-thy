@@ -4,13 +4,15 @@ import { FONTS, loadAllFonts } from './fonts'
 import { LANGS } from './i18n'
 import { usePrefs } from './prefs'
 import { LIGHT_THEMES, THEMES, ThemeId } from './themes'
-import { Sheet } from './ui'
+import { Sheet, Switch } from './ui'
+import { TRACKS, setSound, useSound } from './audio'
 
 const DARK = THEMES.filter((id) => !LIGHT_THEMES.includes(id))
 const LIGHT = THEMES.filter((id) => LIGHT_THEMES.includes(id))
 
 export default function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { lang, setLang, theme, setTheme, font, setFont, t } = usePrefs()
+  const snd = useSound()
   useEffect(() => { if (open) loadAllFonts() }, [open])
 
   const swatches = (ids: readonly ThemeId[]) => (
@@ -51,6 +53,29 @@ export default function SettingsSheet({ open, onClose }: { open: boolean; onClos
                 </button>
               )
             })}
+          </div>
+        </section>
+
+        <section>
+          <h4 className="section-label">{t('sound')}</h4>
+          <div className="space-y-2">
+            <Switch label={t('sound_fx')} on={snd.sfx} onChange={(v) => setSound({ sfx: v })} />
+            <Switch label={t('sound_music')} on={snd.music} onChange={(v) => setSound({ music: v })} />
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t('sound_music')}>
+              {TRACKS.map((tr) => {
+                const on = snd.track === tr.id
+                return (
+                  <button key={tr.id} role="radio" aria-checked={on} onClick={() => setSound({ track: tr.id, music: true })}
+                    className={`font-option ${on ? 'font-option-on' : ''}`}>
+                    <span className="truncate font-display text-[13px] font-bold">♪ {tr.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <label className="flex items-center gap-3 px-1 pt-1">
+              <span className="font-display text-xs font-semibold text-ash">{t('sound_volume')}</span>
+              <input type="range" min={0} max={1} step={0.05} value={snd.volume} onChange={(e) => setSound({ volume: Number(e.target.value) })} className="range flex-1" />
+            </label>
           </div>
         </section>
 

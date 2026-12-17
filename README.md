@@ -1,6 +1,6 @@
-# Shop - Thy · free digital assets on Telegram
+# Shop - Thy · digital assets on Telegram
 
-Telegram bot + Mini App (React/Tailwind) + FastAPI backend + PostgreSQL. **Everything is free**: users tap *Get it free* and the bot sends the file to their chat. No prices, no Stars payments, no points.
+Telegram bot + Mini App (React/Tailwind) + FastAPI backend + PostgreSQL. **Nothing is free**: users tap *Get it free* and the bot sends the file to their chat. No prices, no Stars payments, no points.
 The bot speaks **English**; the Mini App speaks **English (default), Russian and Portuguese** and ships **24 themes and 15 fonts**. Everything runs 24/7 in Docker with automatic restarts and backups.
 
 ```
@@ -14,8 +14,7 @@ Caddy (HTTPS) ► app │ backup container (pg_dump every 6h)
 
 | Area | Details |
 |---|---|
-| Shop | Catalog, categories, search, product page, NEW badge, "Free" label, favorites |
-| Get it free | `POST /api/products/{id}/get` records a free (0 ⭐) download and the bot sends the file to the user's chat; tapping again re-sends it |
+| Shop | Catalog, categories, search, product page, NEW badge, favorites |
 | Profile | Telegram ID, downloads (re-send any file), favorites, support tickets, language / theme / font |
 | Delivery | Atomic claim prevents double delivery; failed deliveries retried every minute |
 | Admin (in the bot) | `/admin`: products (add/edit/enable/delete, media, file, delivery text), categories (order/rename/hide), downloads (search, re-send), users (lookup, ban), stats, support replies |
@@ -72,15 +71,12 @@ server from §2 and let Vercel serve only the UI.
 
 Open the bot as an admin and send `/admin`.
 1. **Categories → Add category**.
-2. **Products → Add product** – a 6-step wizard: category, title, description, preview photo/video, the **file to deliver** (send as *File/Document*), optional delivery text (licence key, link…). A product needs a file or a delivery text.
-3. **Downloads**: open one to re-send the file. **Users**: lookup by ID/@username, ban abusive accounts.
+2. **Products → Add product** – a 6-step wizard: category, title, description, preview photo/video,price in telegram stars
 4. Support tickets from customers arrive in your chat with a **Reply** button.
-
-Deliverable files are stored on Telegram's servers and sent by file_id; they are **never exposed through a public URL**.
 
 ## 4. Test the full chain (do this before launch)
 
-1. Create a product, open the Mini App from the bot with a normal account and tap **Get it free**.
+1. Create a product, open the Mini App from the bot with a normal account and tap pay and in the admin panel refund it.
 2. You should get the file in the bot chat within seconds, and the item under Profile → Downloads.
 Automated unit tests (initData signature, free downloads, rate limit): `cd backend && pip install -r requirements.txt && pytest`.
 
@@ -140,3 +136,16 @@ Telegram requires HTTPS for Mini Apps: expose the dev server with a tunnel (e.g.
 * Migration `0001` is a snapshot of the v1 schema; use `alembic revision --autogenerate` for later changes.
 * Single app instance (long polling). For several replicas, switch to webhooks.
 * Telegram bots can download files up to 20 MB for previews; delivered files can be larger because they are re-sent by file_id.
+
+## Loyalty points, Lucky Wheel, referrals and promo codes
+
+* **Points**: earned on paid orders (`POINTS_PER_STAR`), loyalty bonus, wheel prizes and referrals. Every change is a row in `points_ledger`
+  (unique per `kind` + `ref`, so a reward can't be granted twice) and a balance can never go below 0 (DB check + server validation).
+* **Lucky Wheel** (tab *Wheel*): 1 free spin per UTC day, extra spins bought with points (`SPIN_COST_POINTS`) or granted after an order
+  (`BONUS_SPINS_PER_ORDER`). The prize is drawn on the server with a CSPRNG; a retried request returns the same result. Prizes and
+  probabilities (weights) are editable in `/admin -> Lucky Wheel`. Discount prizes create a personal single-use code (valid `WHEEL_CODE_DAYS`).
+* **Referrals**: link `https://t.me/BOT_USERNAME?start=REF_<user id>`. Valid only for a brand-new user, never yourself, one referrer per user.
+  The friend gets welcome points; the referrer is rewarded when the friend's **first order is completed** (marked done in `/admin`).
+* **Promo codes** (tab *Promos*): codes created in `/admin -> Promo codes` are hidden from customers unless you add `public`
+  (e.g. `VIP20 20 100 2026-12-31 - public peruser=1`) or press *Show in app*. Personal codes (wheel / rewards) always show to their owner.
+* Database: run `alembic upgrade head` (migration `0003`, non-destructive; seeds the 8 default wheel prizes once).

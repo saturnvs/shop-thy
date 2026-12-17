@@ -3,7 +3,7 @@ import html
 import logging
 
 from aiogram import Dispatcher, F, Router
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -12,11 +12,14 @@ from aiogram.types import (CallbackQuery, InlineKeyboardButton, InlineKeyboardMa
 from sqlalchemy import select
 
 from . import admin
+from . import loyalty
+from .rules import parse_ref
+from .admin import send_order_ticket
 from .botinstance import bot, notify_admins
 from .config import settings
 from .db import Session
 from .models import Order, Product, Ticket, Transaction, User
-from .services import (check_pre_checkout, confirm_payment, deliver_order, upsert_user)
+from .services import (check_pre_checkout, confirm_payment, upsert_user)
 
 log = logging.getLogger("bot")
 router = Router()
@@ -40,41 +43,66 @@ def ticket_keyboard(ticket_id: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="💬 Reply", callback_data=f"tk:{ticket_id}")]])
 
 
-async def _ensure_user(m: Message | CallbackQuery) -> User:
+async def _ensure_user_ex(m: Message | CallbackQuery) -> tuple[User, bool]:
+    """Returns (user, created_now). created_now is what makes a referral valid."""
     f = m.from_user
     async with Session() as s:
+        existed = await s.get(User, f.id) is not None
         u = await upsert_user(s, dict(id=f.id, username=f.username, first_name=f.first_name,
                                       last_name=f.last_name, language_code=f.language_code))
         await s.commit()
-    return u
+    return u, not existed
+
+
+async def _ensure_user(m: Message | CallbackQuery) -> User:
+    return (await _ensure_user_ex(m))[0]
 
 
 @router.message(CommandStart())
-async def start(m: Message, state: FSMContext):
+async def start(m: Message, state: FSMContext, command: CommandObject):
     await state.clear()
-    u = await _ensure_user(m)
+    u, created = await _ensure_user_ex(m)
     if u.is_banned:
         return await m.answer("Your account is suspended.")
+    referrer_id = parse_ref(command.args)
+    if referrer_id:
+        try:
+            async with Session() as s:
+                ok = await loyalty.register_referral(s, referrer_id, u.id, created)
+                await s.commit()
+        except Exception:
+            log.exception("referral registration failed")
+            ok = False
+        if ok:
+            if settings.referral_welcome_points > 0:
+                await m.answer(f"🎁 Welcome! You received <b>{settings.referral_welcome_points} bonus points</b> for joining through a friend's link.")
+            try:
+                await bot.send_message(referrer_id, f"🎉 {html.escape(m.from_user.first_name or 'A friend')} joined with your link! "
+                                                    f"You'll earn {settings.referral_reward_points} points after their first completed order.")
+            except Exception:
+                pass
     await m.answer(
         f"🔴 <b>Welcome to {html.escape(settings.shop_name)}</b>\n\n"
-        "Free digital assets, delivered instantly in this chat.\n"
-        "• Everything is free – tap Get on any item\n"
-        "• Re-download your files anytime from Profile\n\nTap the button below to browse.",
+        "Premium digital assets and custom work.\n"
+        "• Pay securely with Telegram Stars ⭐\n"
+        "• After payment our team receives your order and processes it\n"
+        "• You are notified here as soon as it is done\n\nTap the button below to browse the shop.",
         reply_markup=main_kb())
 
 
 @router.message(Command("help"))
 async def help_cmd(m: Message):
-    await m.answer("/start – open the shop\n/orders – your downloads\n/support – contact support\n"
-                   "/terms – terms of service", reply_markup=main_kb())
+    await m.answer("/start – open the shop\n/orders – your orders\n/support – contact support\n"
+                   "/paysupport – payment & refund help\n/terms – terms of service", reply_markup=main_kb())
 
 
 @router.message(Command("terms"))
 async def terms(m: Message):
     await m.answer(f"<b>Terms of service – {html.escape(settings.shop_name)}</b>\n\n"
-                   "• All products are free digital goods.\n"
-                   "• Files are delivered automatically in this chat when you tap Get.\n"
-                   "• Accounts abusing the shop (spam, resale of files) may be suspended.")
+                   "• All products are digital goods or services paid exclusively with Telegram Stars (⭐).\n"
+                   "• After payment your order is sent to our team, who process it and notify you in this chat.\n"
+                   "• Refunds are handled through /paysupport and returned in Stars.\n"
+                   "• Accounts abusing the shop (fraud, spam, resale of files) may be suspended.")
 
 
 @router.message(Command("paysupport"))
@@ -197,7 +225,6 @@ async def successful_payment(m: Message):
             await m.answer("This payment couldn't be matched to an order. Support has been alerted.")
         await notify_admins(f"⚠️ Invalid payment handled: charge <code>{charge}</code>, user {m.from_user.id}, ⭐{sp.total_amount}.")
         return
-    await m.answer(f"🎉 Payment confirmed — thank you! Delivering order #{order.id}…")
-    if not await deliver_order(bot, order.id):
-        await m.answer("⏳ Delivery is delayed. It will be retried automatically within a minute.")
-    await notify_admins(f"💰 New sale: order #{order.id} · ⭐{order.price_paid} · user {m.from_user.id}")
+    await m.answer(f"🎉 Payment confirmed — thank you!\nYour order #{order.id} was sent to our team. "
+                   "We'll process it as soon as possible and notify you here.")
+    await send_order_ticket(order.id)

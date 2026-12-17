@@ -52,3 +52,19 @@ def test_hidden_or_empty_items_cannot_be_got():
         run(claim_free(FakeSession(Product(id=7, title="x", active=False, deleted=False, file_id="F")), User(id=1), 7))
     with pytest.raises(ShopError):
         run(claim_free(FakeSession(Product(id=7, title="x", active=True, deleted=False)), User(id=1), 7))
+
+
+def test_availability_unlimited_by_default_and_limits_are_optional():
+    from datetime import timedelta
+    from app.models import Product, utcnow
+    from app.services import availability
+    now = utcnow()
+    p = Product(title="x", price=10)
+    assert availability(p, taken=10_000) == ("ok", None)          # no stock, no dates = unlimited
+    p.stock = 3
+    assert availability(p, taken=2) == ("ok", 1)
+    assert availability(p, taken=3) == ("sold_out", 0)
+    p.stock, p.available_until = None, now - timedelta(days=1)
+    assert availability(p)[0] == "ended"
+    p.available_until, p.available_from = None, now + timedelta(days=1)
+    assert availability(p)[0] == "soon"
