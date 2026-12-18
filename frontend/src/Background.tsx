@@ -2,6 +2,7 @@ import { CSSProperties, useMemo } from 'react'
 import { BRAND } from './brand'
 import './background.css'
 import { usePrefs } from './prefs'
+import { defaultTheme } from './themes'
 
 /* Looping animated background: drifting color blobs, a moving grid, rising particles and film grain.
    Everything is pure CSS (cheap on phones) and follows the active theme. Set BRAND.backgroundVideo to use your own loop. */
@@ -34,7 +35,7 @@ export default function Background() {
       {stars.map((d, i) => (
         <span key={`s${i}`} className="bg-star" style={{ left: `${d.left}%`, top: `${d.top}%`, width: d.size, height: d.size, animationDuration: `${d.dur}s`, animationDelay: `${d.delay}s` }} />
       ))}
-      {theme === 'noel' && (
+      {(theme === 'noel' || defaultTheme() === 'noel') && (
         <>
           {flakes.map((f, i) => (
             <span key={`f${i}`} className="flake" style={{ left: `${f.left}%`, width: f.size, height: f.size, animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`, '--dx': `${f.dx}px` } as CSSProperties} />

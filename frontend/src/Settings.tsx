@@ -3,11 +3,12 @@ import { haptic } from './api'
 import { FONTS, loadAllFonts } from './fonts'
 import { LANGS } from './i18n'
 import { usePrefs } from './prefs'
-import { LIGHT_THEMES, THEMES, ThemeId } from './themes'
+import { LIGHT_THEMES, THEMES, ThemeId, defaultTheme } from './themes'
 import { Sheet, Switch } from './ui'
 import { TRACKS, setSound, useSound } from './audio'
 
-const DARK = THEMES.filter((id) => !LIGHT_THEMES.includes(id))
+const DEFAULT_ID = defaultTheme()
+const DARK = THEMES.filter((id) => id !== DEFAULT_ID && !LIGHT_THEMES.includes(id))
 const LIGHT = THEMES.filter((id) => LIGHT_THEMES.includes(id))
 
 export default function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -99,6 +100,10 @@ export default function SettingsSheet({ open, onClose }: { open: boolean; onClos
           </div>
         </section>
 
+        <section>
+          <h4 className="section-label">{t('themes_default')}</h4>
+          {swatches([DEFAULT_ID])}
+        </section>
         <section>
           <h4 className="section-label">{t('themes_dark')}</h4>
           {swatches(DARK)}

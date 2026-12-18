@@ -6,103 +6,103 @@
    Generated list: each theme is a set of "R G B" triplets. --glow scales every neon glow.
    Add a theme: copy a block, change the values, add its id to src/themes.ts
    and its name to src/i18n.ts (theme_<id>). */
-:root, [data-theme='neon'] {
+:root, [data-theme]:not([data-season])[data-theme='neon'] {
   color-scheme: dark;
   --c-void: 5 5 7; --c-coal: 13 7 9; --c-panel: 22 9 12; --c-blood: 90 10 18; --c-ember: 179 18 31; --c-neon: 255 35 64; --c-ash: 167 157 160; --c-bone: 246 238 238; --c-on: 255 255 255; --glow: 1;
 }
-[data-theme='noel'] {
+[data-theme]:not([data-season])[data-theme='noel'] {
   color-scheme: dark;
   --c-void: 4 12 8; --c-coal: 8 22 14; --c-panel: 14 36 24; --c-blood: 120 14 26; --c-ember: 200 28 48; --c-neon: 255 205 90; --c-ash: 165 190 172; --c-bone: 255 248 240; --c-on: 26 12 4; --glow: 1;
 }
-[data-theme='cyber'] {
+[data-theme]:not([data-season])[data-theme='cyber'] {
   color-scheme: dark;
   --c-void: 3 7 14; --c-coal: 7 13 24; --c-panel: 10 20 36; --c-blood: 10 40 85; --c-ember: 0 130 230; --c-neon: 0 200 255; --c-ash: 145 163 184; --c-bone: 232 244 252; --c-on: 2 12 24; --glow: 1;
 }
-[data-theme='toxic'] {
+[data-theme]:not([data-season])[data-theme='toxic'] {
   color-scheme: dark;
   --c-void: 4 8 5; --c-coal: 8 14 10; --c-panel: 11 24 15; --c-blood: 12 60 28; --c-ember: 22 163 74; --c-neon: 74 255 128; --c-ash: 150 170 155; --c-bone: 236 250 240; --c-on: 3 18 8; --glow: 1;
 }
-[data-theme='gold'] {
+[data-theme]:not([data-season])[data-theme='gold'] {
   color-scheme: dark;
   --c-void: 9 8 5; --c-coal: 16 13 8; --c-panel: 28 22 11; --c-blood: 82 58 12; --c-ember: 201 138 22; --c-neon: 255 200 70; --c-ash: 178 168 148; --c-bone: 251 245 230; --c-on: 26 18 4; --glow: .9;
 }
-[data-theme='sakura'] {
+[data-theme]:not([data-season])[data-theme='sakura'] {
   color-scheme: dark;
   --c-void: 12 6 11; --c-coal: 20 10 17; --c-panel: 34 14 27; --c-blood: 105 22 72; --c-ember: 219 68 150; --c-neon: 255 128 196; --c-ash: 190 160 178; --c-bone: 253 238 246; --c-on: 34 6 22; --glow: 1;
 }
-[data-theme='ultraviolet'] {
+[data-theme]:not([data-season])[data-theme='ultraviolet'] {
   color-scheme: dark;
   --c-void: 8 5 16; --c-coal: 14 9 26; --c-panel: 24 14 44; --c-blood: 60 20 120; --c-ember: 140 60 255; --c-neon: 190 120 255; --c-ash: 170 160 190; --c-bone: 244 238 255; --c-on: 255 255 255; --glow: 1;
 }
-[data-theme='sunset'] {
+[data-theme]:not([data-season])[data-theme='sunset'] {
   color-scheme: dark;
   --c-void: 12 6 4; --c-coal: 20 10 7; --c-panel: 34 16 10; --c-blood: 110 30 10; --c-ember: 240 90 30; --c-neon: 255 150 60; --c-ash: 185 160 148; --c-bone: 255 242 232; --c-on: 30 10 0; --glow: 1;
 }
-[data-theme='lava'] {
+[data-theme]:not([data-season])[data-theme='lava'] {
   color-scheme: dark;
   --c-void: 10 4 2; --c-coal: 18 8 4; --c-panel: 30 12 6; --c-blood: 120 20 0; --c-ember: 220 50 0; --c-neon: 255 105 20; --c-ash: 185 150 135; --c-bone: 255 238 228; --c-on: 24 6 0; --glow: 1;
 }
-[data-theme='ocean'] {
+[data-theme]:not([data-season])[data-theme='ocean'] {
   color-scheme: dark;
   --c-void: 3 10 12; --c-coal: 6 17 20; --c-panel: 9 28 32; --c-blood: 8 70 80; --c-ember: 20 170 170; --c-neon: 60 240 220; --c-ash: 145 175 175; --c-bone: 230 252 250; --c-on: 2 20 20; --glow: 1;
 }
-[data-theme='vapor'] {
+[data-theme]:not([data-season])[data-theme='vapor'] {
   color-scheme: dark;
   --c-void: 14 6 24; --c-coal: 22 10 36; --c-panel: 34 14 56; --c-blood: 80 20 120; --c-ember: 0 210 255; --c-neon: 255 80 200; --c-ash: 190 165 210; --c-bone: 250 238 255; --c-on: 255 255 255; --glow: 1;
 }
-[data-theme='matrix'] {
+[data-theme]:not([data-season])[data-theme='matrix'] {
   color-scheme: dark;
   --c-void: 0 4 0; --c-coal: 2 10 3; --c-panel: 4 18 6; --c-blood: 0 60 10; --c-ember: 0 160 40; --c-neon: 0 255 70; --c-ash: 110 170 120; --c-bone: 200 255 210; --c-on: 0 15 0; --glow: 1;
 }
-[data-theme='amber'] {
+[data-theme]:not([data-season])[data-theme='amber'] {
   color-scheme: dark;
   --c-void: 10 7 0; --c-coal: 18 12 2; --c-panel: 28 20 4; --c-blood: 90 55 0; --c-ember: 230 140 0; --c-neon: 255 176 0; --c-ash: 180 150 100; --c-bone: 255 236 200; --c-on: 25 14 0; --glow: 1;
 }
-[data-theme='forest'] {
+[data-theme]:not([data-season])[data-theme='forest'] {
   color-scheme: dark;
   --c-void: 6 10 6; --c-coal: 12 18 12; --c-panel: 20 30 20; --c-blood: 40 70 35; --c-ember: 120 160 60; --c-neon: 190 230 110; --c-ash: 160 175 150; --c-bone: 240 248 232; --c-on: 15 25 5; --glow: .7;
 }
-[data-theme='midnight'] {
+[data-theme]:not([data-season])[data-theme='midnight'] {
   color-scheme: dark;
   --c-void: 4 6 18; --c-coal: 8 12 30; --c-panel: 14 20 46; --c-blood: 30 40 100; --c-ember: 90 110 220; --c-neon: 160 180 255; --c-ash: 150 160 190; --c-bone: 235 240 255; --c-on: 10 14 40; --glow: .8;
 }
-[data-theme='dracula'] {
+[data-theme]:not([data-season])[data-theme='dracula'] {
   color-scheme: dark;
   --c-void: 24 25 34; --c-coal: 33 34 44; --c-panel: 40 42 54; --c-blood: 68 71 90; --c-ember: 189 147 249; --c-neon: 255 121 198; --c-ash: 160 165 190; --c-bone: 248 248 242; --c-on: 30 20 40; --glow: .7;
 }
-[data-theme='nord'] {
+[data-theme]:not([data-season])[data-theme='nord'] {
   color-scheme: dark;
   --c-void: 36 41 51; --c-coal: 46 52 64; --c-panel: 59 66 82; --c-blood: 67 76 94; --c-ember: 94 129 172; --c-neon: 136 192 208; --c-ash: 170 180 196; --c-bone: 236 239 244; --c-on: 30 36 46; --glow: .5;
 }
-[data-theme='rosegold'] {
+[data-theme]:not([data-season])[data-theme='rosegold'] {
   color-scheme: dark;
   --c-void: 16 10 10; --c-coal: 26 16 16; --c-panel: 40 24 24; --c-blood: 110 60 55; --c-ember: 205 127 110; --c-neon: 245 180 160; --c-ash: 190 165 160; --c-bone: 252 240 236; --c-on: 40 16 12; --glow: .7;
 }
-[data-theme='mono'] {
+[data-theme]:not([data-season])[data-theme='mono'] {
   color-scheme: dark;
   --c-void: 7 7 8; --c-coal: 15 15 16; --c-panel: 24 24 26; --c-blood: 48 48 52; --c-ember: 160 160 166; --c-neon: 245 245 247; --c-ash: 150 150 156; --c-bone: 250 250 250; --c-on: 12 12 14; --glow: .35;
 }
-[data-theme='arctic'] {
+[data-theme]:not([data-season])[data-theme='arctic'] {
   color-scheme: light;
   --c-void: 241 245 250; --c-coal: 255 255 255; --c-panel: 255 255 255; --c-blood: 214 228 246; --c-ember: 29 78 216; --c-neon: 37 99 235; --c-ash: 92 104 125; --c-bone: 15 23 42; --c-on: 255 255 255; --glow: .45;
 }
-[data-theme='paper'] {
+[data-theme]:not([data-season])[data-theme='paper'] {
   color-scheme: light;
   --c-void: 246 246 243; --c-coal: 255 255 255; --c-panel: 255 255 255; --c-blood: 226 226 222; --c-ember: 70 70 70; --c-neon: 20 20 20; --c-ash: 110 110 110; --c-bone: 18 18 18; --c-on: 255 255 255; --glow: .15;
 }
-[data-theme='coffee'] {
+[data-theme]:not([data-season])[data-theme='coffee'] {
   color-scheme: light;
   --c-void: 245 238 228; --c-coal: 255 251 245; --c-panel: 255 251 245; --c-blood: 230 214 194; --c-ember: 120 72 40; --c-neon: 150 90 45; --c-ash: 120 100 85; --c-bone: 45 30 20; --c-on: 255 255 255; --glow: .3;
 }
-[data-theme='candy'] {
+[data-theme]:not([data-season])[data-theme='candy'] {
   color-scheme: light;
   --c-void: 255 240 246; --c-coal: 255 255 255; --c-panel: 255 255 255; --c-blood: 255 214 232; --c-ember: 219 39 119; --c-neon: 236 72 153; --c-ash: 140 100 120; --c-bone: 60 16 40; --c-on: 255 255 255; --glow: .4;
 }
-[data-theme='lavender'] {
+[data-theme]:not([data-season])[data-theme='lavender'] {
   color-scheme: light;
   --c-void: 244 240 255; --c-coal: 255 255 255; --c-panel: 255 255 255; --c-blood: 226 216 255; --c-ember: 109 40 217; --c-neon: 124 58 237; --c-ash: 110 100 140; --c-bone: 30 20 60; --c-on: 255 255 255; --glow: .4;
 }
-[data-theme='mint'] {
+[data-theme]:not([data-season])[data-theme='mint'] {
   color-scheme: light;
   --c-void: 236 250 244; --c-coal: 255 255 255; --c-panel: 255 255 255; --c-blood: 204 240 222; --c-ember: 5 120 85; --c-neon: 16 160 110; --c-ash: 90 120 105; --c-bone: 10 40 30; --c-on: 255 255 255; --glow: .35;
 }
@@ -227,8 +227,8 @@ h1, h2, h3, h4 { font-family: var(--font-display); }
 }
 @keyframes grain { 0% { transform: translate(0, 0); } 20% { transform: translate(-3%, 2%); } 40% { transform: translate(2%, -3%); } 60% { transform: translate(-2%, -1%); } 80% { transform: translate(3%, 3%); } 100% { transform: translate(0, 0); } }
 .bg-vignette { position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 38%, transparent 42%, rgb(var(--c-void) / .88) 100%); }
-:is([data-theme='arctic'], [data-theme='paper'], [data-theme='coffee'], [data-theme='candy'], [data-theme='lavender'], [data-theme='mint']) .bg-blob { opacity: .16; }
-:is([data-theme='arctic'], [data-theme='paper'], [data-theme='coffee'], [data-theme='candy'], [data-theme='lavender'], [data-theme='mint']) .bg-grain { opacity: .035; }
+:is([data-theme]:not([data-season])[data-theme='arctic'], [data-theme]:not([data-season])[data-theme='paper'], [data-theme]:not([data-season])[data-theme='coffee'], [data-theme]:not([data-season])[data-theme='candy'], [data-theme]:not([data-season])[data-theme='lavender'], [data-theme]:not([data-season])[data-theme='mint']) .bg-blob { opacity: .16; }
+:is([data-theme]:not([data-season])[data-theme='arctic'], [data-theme]:not([data-season])[data-theme='paper'], [data-theme]:not([data-season])[data-theme='coffee'], [data-theme]:not([data-season])[data-theme='candy'], [data-theme]:not([data-season])[data-theme='lavender'], [data-theme]:not([data-season])[data-theme='mint']) .bg-grain { opacity: .035; }
 
 /* ---------- logo ---------- */
 .wordmark { display: inline-flex; font-family: var(--font-display); font-weight: 900; font-size: 1.35rem; letter-spacing: .04em; color: rgb(var(--c-neon)); animation: glow-breathe 3.4s ease-in-out infinite; white-space: nowrap; }

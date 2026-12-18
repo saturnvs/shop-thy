@@ -1,6 +1,6 @@
 import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { DEFAULT_LANG, Key, LANG_IDS, Lang, setCurrentLang, translate } from './i18n'
-import { DEFAULT_THEME, THEMES, ThemeId, applyTheme } from './themes'
+import { THEMES, ThemeId, applyTheme, defaultTheme } from './themes'
 import { DEFAULT_FONT, FONT_IDS, FontId, applyFont } from './fonts'
 import { tg } from './api'
 
@@ -35,7 +35,7 @@ const Ctx = createContext<Prefs | null>(null)
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => readLocal(KEYS.lang, LANG_IDS, DEFAULT_LANG))
-  const [theme, setThemeState] = useState<ThemeId>(() => readLocal(KEYS.theme, THEMES, DEFAULT_THEME))
+  const [theme, setThemeState] = useState<ThemeId>(() => readLocal(KEYS.theme, THEMES, defaultTheme()))
   const [font, setFontState] = useState<FontId>(() => readLocal(KEYS.font, FONT_IDS, DEFAULT_FONT))
   setCurrentLang(lang)
 
