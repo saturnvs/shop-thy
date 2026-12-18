@@ -265,9 +265,6 @@ h1, h2, h3, h4 { font-family: var(--font-display); }
 
 /* ---------- hero + marquee ---------- */
 .hero { position: relative; min-height: 8.5rem; padding: 1.25rem 0 .25rem; }
-.hero-orb { position: absolute; right: -.5rem; top: -.25rem; width: 8.5rem; height: 8.5rem; border-radius: 50%; background: radial-gradient(circle at 32% 28%, rgb(255 255 255 / .7), rgb(var(--c-neon)) 28%, rgb(var(--c-ember)) 62%, rgb(var(--c-blood)) 100%); box-shadow: 0 0 60px rgb(var(--c-neon) / calc(.55 * var(--glow))), inset -12px -16px 30px rgb(0 0 0 / .45); animation: orb-float 6s ease-in-out infinite; }
-.hero-orb::after { content: ''; position: absolute; inset: -14px; border-radius: 50%; border: 1px dashed rgb(var(--c-neon) / .4); animation: spin 14s linear infinite; }
-@keyframes orb-float { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-12px) scale(1.05); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 .hero-tag { position: relative; max-width: 62%; font-family: var(--font-display); font-size: 1.15rem; font-weight: 800; line-height: 1.25; }
 .hero-count { position: relative; display: inline-block; margin-top: .9rem; padding: .3rem .8rem; border-radius: 9999px; font-family: var(--font-display); font-size: .68rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; border: 1px solid rgb(var(--c-neon) / .35); background: rgb(var(--c-neon) / .1); }
@@ -344,3 +341,24 @@ h1, h2, h3, h4 { font-family: var(--font-display); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .reveal { opacity: 1; } .wm-ch { opacity: 1; } .bg-video { display: none; }
 }
+
+/* ---------- Christmas theme (noel / seasonal): stronger holiday look ---------- */
+:is([data-theme]:not([data-season])[data-theme='noel'], [data-season='christmas']) .bg-root .bg-blob.b1 { background: rgb(22 160 90); }
+:is([data-theme]:not([data-season])[data-theme='noel'], [data-season='christmas']) .bg-root .bg-blob.b2 { background: rgb(255 205 90); opacity: calc(.34 * var(--glow)); }
+:is([data-theme]:not([data-season])[data-theme='noel'], [data-season='christmas']) .bg-root .bg-blob.b3 { background: rgb(220 30 50); }
+:is([data-theme]:not([data-season])[data-theme='noel'], [data-season='christmas']) .bg-root .bg-grid { opacity: .55; }
+:is([data-theme]:not([data-season])[data-theme='noel'], [data-season='christmas']) .bg-vignette { background: radial-gradient(130% 95% at 50% 0%, transparent 38%, rgb(var(--c-void) / .9) 100%); }
+/* snow: more, bigger flakes with a blue-white glow and two fall speeds */
+.flake { background: #f4fbff; box-shadow: 0 0 8px rgb(198 228 255 / .85), 0 0 18px rgb(150 200 255 / .45); }
+.flake.big { filter: blur(.2px); }
+.flake.slow { animation-timing-function: cubic-bezier(.45, .05, .55, .95); }
+/* frost sparkle on the top header while the Christmas look is on */
+:is([data-theme]:not([data-season])[data-theme='noel'], [data-season='christmas']) header { position: relative; }
+:is([data-theme]:not([data-season])[data-theme='noel'], [data-season='christmas']) header::before { content: ''; position: absolute; left: .9rem; right: .9rem; bottom: -.25rem; height: 1px; border-radius: 9999px; background: linear-gradient(90deg, transparent, #ff3b4e 15%, #ffd35a 50%, #3be28a 85%, transparent); opacity: .8; }
+:is([data-theme]:not([data-season])[data-theme='noel'], [data-season='christmas']) .live-dot { background: #3be28a; box-shadow: 0 0 0 0 rgb(59 226 138 / .7); }
+:is([data-theme]:not([data-season])[data-theme='noel'], [data-season='christmas']) .nav-pill { border-color: rgb(255 205 90 / .45); box-shadow: 0 10px 40px -10px rgb(0 0 0 / .6), 0 0 28px -6px rgb(255 205 90 / calc(.6 * var(--glow))), 0 0 20px -8px rgb(220 30 50 / .6); }
+/* Christmas greeting: a small ribbon at the top of the Shop page */
+.xmas-ribbon { display: inline-flex; align-items: center; gap: .4rem; padding: .32rem .8rem; border-radius: 9999px; font-family: var(--font-display); font-size: .7rem; font-weight: 700; letter-spacing: .06em; color: #fff; background: repeating-linear-gradient(135deg, #c21f36 0 10px, #fff 10px 16px); box-shadow: 0 0 18px rgb(255 205 90 / .45); text-shadow: 0 1px 2px rgb(0 0 0 / .5); }
+.xmas-ribbon span { padding: .15rem .5rem; border-radius: 9999px; background: rgb(8 22 14 / .78); }
+.xmas-star { position: absolute; border-radius: 9999px; background: #ffe9a8; opacity: 0; box-shadow: 0 0 8px 1px rgb(255 205 90 / .9), 0 0 16px 3px rgb(255 205 90 / .45); animation: twinkle ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .flake.mini { display: none; } }

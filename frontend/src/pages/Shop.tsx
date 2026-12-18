@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { Category, Product, api } from '../api'
 import { Empty, Marquee, ProductCard, Skeleton } from '../ui'
 import { usePrefs } from '../prefs'
+import { defaultTheme } from '../themes'
 
 export default function Shop({ onOpen, toast }: { onOpen: (id: number) => void; toast: (t: string) => void }) {
   const { t } = usePrefs()
+  const xmas = defaultTheme() === 'noel'
   const [cats, setCats] = useState<Category[]>([])
   const [cat, setCat] = useState<number | null>(null)
   const [q, setQ] = useState('')
@@ -30,7 +32,7 @@ export default function Shop({ onOpen, toast }: { onOpen: (id: number) => void; 
   return (
     <div className="space-y-5">
       <section className="hero">
-        <div className="hero-orb" aria-hidden />
+        {xmas && <p className="xmas-ribbon mb-2"><span>🎄 Merry Christmas · С Рождеством · Feliz Navidad 🎅</span></p>}
         <p className="hero-tag gradient-flow">{t('hero_tag')}</p>
         <span className="hero-count">{items === null ? '–' : t('items_count', { n: items.length })}</span>
       </section>

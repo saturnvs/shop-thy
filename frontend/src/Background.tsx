@@ -16,9 +16,15 @@ export default function Background() {
     dur: 2.5 + Math.random() * 4, delay: -Math.random() * 6,
   })), [])
   const { theme } = usePrefs()
-  const flakes = useMemo(() => Array.from({ length: 42 }, () => ({
-    left: Math.random() * 100, size: 2 + Math.random() * 5, dur: 7 + Math.random() * 9,
-    delay: -Math.random() * 14, dx: (Math.random() - 0.5) * 90,
+  const xmas = theme === 'noel' || defaultTheme() === 'noel'
+  const flakes = useMemo(() => Array.from({ length: 70 }, (_, i) => ({
+    left: Math.random() * 100, size: i % 3 === 0 ? 7 + Math.random() * 5 : 2 + Math.random() * 5, dur: i % 2 ? 7 + Math.random() * 8 : 14 + Math.random() * 10,
+    delay: -Math.random() * 20, dx: (Math.random() - 0.5) * 110,
+    cls: i % 3 === 0 ? 'big' : i % 5 === 0 ? 'mini' : '', slow: i % 2 === 1,
+  })), [])
+  const goldStars = useMemo(() => Array.from({ length: 14 }, () => ({
+    left: Math.random() * 100, top: Math.random() * 85, size: 2 + Math.random() * 2.5,
+    dur: 1.8 + Math.random() * 2.5, delay: -Math.random() * 5,
   })), [])
   return (
     <div aria-hidden className={`bg-root ${BRAND.backgroundImage ? 'has-image' : ''}`}>
@@ -35,12 +41,15 @@ export default function Background() {
       {stars.map((d, i) => (
         <span key={`s${i}`} className="bg-star" style={{ left: `${d.left}%`, top: `${d.top}%`, width: d.size, height: d.size, animationDuration: `${d.dur}s`, animationDelay: `${d.delay}s` }} />
       ))}
-      {(theme === 'noel' || defaultTheme() === 'noel') && (
+      {xmas && (
         <>
           {flakes.map((f, i) => (
-            <span key={`f${i}`} className="flake" style={{ left: `${f.left}%`, width: f.size, height: f.size, animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`, '--dx': `${f.dx}px` } as CSSProperties} />
+            <span key={`f${i}`} className={`flake ${f.cls} ${f.slow ? 'slow' : ''}`} style={{ left: `${f.left}%`, width: f.size, height: f.size, animationDuration: `${f.dur}s`, animationDelay: `${f.delay}s`, '--dx': `${f.dx}px` } as CSSProperties} />
           ))}
-          <div className="lights">{Array.from({ length: 16 }).map((_, i) => <i key={i} style={{ animationDelay: `${(i % 4) * -0.45}s` }} />)}</div>
+          {goldStars.map((s2, i) => (
+            <span key={`g${i}`} className="xmas-star" style={{ left: `${s2.left}%`, top: `${s2.top}%`, width: s2.size, height: s2.size, animationDuration: `${s2.dur}s`, animationDelay: `${s2.delay}s` }} />
+          ))}
+          <div className="lights">{Array.from({ length: 22 }).map((_, i) => <i key={i} style={{ animationDelay: `${(i % 4) * -0.45}s` }} />)}</div>
         </>
       )}
       <div className="bg-grain" />
