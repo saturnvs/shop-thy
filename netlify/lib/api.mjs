@@ -90,7 +90,7 @@ async function routeApi(req, db, user, method, route, url) {
     if (route === '/me') {
       const n = await db.val(`SELECT COUNT(*)::int FROM orders WHERE user_id = $1 AND status = ANY($2::text[])`, [user.id, LIVE])
       return json({ id: user.id, username: user.username, first_name: user.first_name, downloads: n || 0, points: user.points,
-        shop_name: cfg.shopName, support_username: cfg.supportUsername })
+        shop_name: cfg.shopName, support_username: cfg.supportUsername, is_admin: cfg.adminIds.includes(user.id) })
     }
     if (route === '/categories') {
       return json(await db.q('SELECT id, name FROM categories WHERE active ORDER BY position, id'))

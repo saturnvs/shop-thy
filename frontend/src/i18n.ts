@@ -11,6 +11,13 @@ export const DEFAULT_LANG: Lang = 'en'
 
 const en = {
   tab_shop: 'Shop', tab_profile: 'Profile', hero_tag: 'Custom edits, outros and digital assets. Pay with ⭐ Stars.', items_count: '{n} items', sound: 'Sound', sound_fx: 'Tap sounds', sound_music: 'Music', sound_volume: 'Volume', mute_all: 'Turn sound off', unmute_all: 'Turn sound on',
+  stars_get: 'How to get Stars ⭐', stars_title: 'How to get Stars', stars_step1: 'Open Telegram.', stars_step2: 'Go to Settings → My Stars (or open @PremiumBot) and buy Stars.', stars_step3: 'Come back to the shop. Open a product and tap the buy button.', stars_step4: 'Confirm the payment. Telegram takes the Stars from your balance.', stars_step5: 'Your order goes to our team. We send it to you in this bot chat.',
+  stars_admin_title: 'For admins: how payments arrive',
+  stars_admin1: 'Each paid order goes to the bot chat as a ticket with the ⭐ amount. All admin IDs get it. Tap "Mark as done" after you finish the order.',
+  stars_admin2: 'The Stars stay in the bot balance. Only the Telegram account that created the bot can withdraw them.',
+  stars_admin3: 'To get the money: wait up to 21 days after the payment, get 1,000 Stars or more, then open the bot in Telegram → Bot Settings → Balance → Withdraw. Choose Fragment and add a TON wallet address. Fragment pays TON to that wallet.',
+  stars_admin4: 'Withdrawal needs your two-step verification password. Refunds are taken from the same bot balance.',
+  stars_admin5: 'Do not send your 2FA password to anyone.',
   tab_wheel: 'Wheel',
   tab_promos: 'Promos',
   wheel_title: 'Lucky Wheel',
@@ -120,6 +127,13 @@ export type Key = keyof typeof en
 
 const ru: Record<Key, string> = {
   tab_shop: 'Магазин', tab_profile: 'Профиль', hero_tag: 'Эдиты, аутро и цифровые ассеты. Оплата звёздами ⭐.', items_count: '{n} шт.', sound: 'Звук', sound_fx: 'Звуки нажатий', sound_music: 'Музыка', sound_volume: 'Громкость', mute_all: 'Выключить звук', unmute_all: 'Включить звук',
+  stars_get: 'Как получить звёзды ⭐', stars_title: 'Как получить звёзды', stars_step1: 'Откройте Telegram.', stars_step2: 'Настройки → Мои звёзды (или @PremiumBot) → купите звёзды.', stars_step3: 'Вернитесь в магазин. Откройте товар и нажмите кнопку покупки.', stars_step4: 'Подтвердите оплату. Telegram спишет звёзды с баланса.', stars_step5: 'Заказ уходит нашей команде. Мы пришлём его в чат с ботом.',
+  stars_admin_title: 'Админам: как приходят платежи',
+  stars_admin1: 'Каждый оплаченный заказ приходит в чат с ботом тикетом с суммой ⭐. Его получают все ADMIN_IDS. Нажмите «Mark as done», когда заказ выполнен.',
+  stars_admin2: 'Звёзды остаются на балансе бота. Вывести их может только аккаунт Telegram, который создал бота.',
+  stars_admin3: 'Как получить деньги: подождите до 21 дня после оплаты, наберите 1000 звёзд или больше, затем откройте бота в Telegram → Настройки бота → Баланс → Вывести. Выберите Fragment и укажите адрес TON-кошелька. Fragment выплатит TON на этот кошелёк.',
+  stars_admin4: 'Для вывода нужен пароль двухэтапной проверки. Возвраты списываются с того же баланса бота.',
+  stars_admin5: 'Не сообщайте пароль 2FA никому.',
   tab_wheel: 'Рулетка',
   tab_promos: 'Промо',
   wheel_title: 'Колесо удачи',
@@ -224,6 +238,13 @@ const ru: Record<Key, string> = {
 
 const pt: Record<Key, string> = {
   tab_shop: 'Loja', tab_profile: 'Perfil', hero_tag: 'Edits, outros e assets digitais. Pague com ⭐ Stars.', items_count: '{n} itens', sound: 'Som', sound_fx: 'Sons de toque', sound_music: 'Música', sound_volume: 'Volume', mute_all: 'Desativar som', unmute_all: 'Ativar som',
+  stars_get: 'Como obter Stars ⭐', stars_title: 'Como obter Stars', stars_step1: 'Abra o Telegram.', stars_step2: 'Configurações → Minhas Stars (ou @PremiumBot) e compre Stars.', stars_step3: 'Volte à loja. Abra um produto e toque no botão de compra.', stars_step4: 'Confirme o pagamento. O Telegram tira as Stars do seu saldo.', stars_step5: 'Seu pedido vai para a nossa equipe. Enviamos no chat com o bot.',
+  stars_admin_title: 'Para admins: como os pagamentos chegam',
+  stars_admin1: 'Cada pedido pago chega no chat com o bot como um ticket com o valor em ⭐. Todos os ADMIN_IDS recebem. Toque em "Mark as done" quando terminar.',
+  stars_admin2: 'As Stars ficam no saldo do bot. Só a conta do Telegram que criou o bot pode sacar.',
+  stars_admin3: 'Para receber o dinheiro: espere até 21 dias após o pagamento, tenha 1000 Stars ou mais, abra o bot no Telegram → Configurações do bot → Saldo → Sacar. Escolha Fragment e informe um endereço de carteira TON. O Fragment paga TON nessa carteira.',
+  stars_admin4: 'O saque pede sua senha de verificação em duas etapas. Reembolsos saem do mesmo saldo do bot.',
+  stars_admin5: 'Nunca passe sua senha 2FA para ninguém.',
   tab_wheel: 'Roleta',
   tab_promos: 'Promos',
   wheel_title: 'Roleta da Sorte',

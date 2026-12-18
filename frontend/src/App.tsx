@@ -20,7 +20,7 @@ const TABS: { id: Tab; label: Key; icon: IconName }[] = [
   { id: 'profile', label: 'tab_profile', icon: 'user' },
 ]
 
-export default function App() {
+export default function App({ onMe, onFail }: { onMe?: (firstName: string) => void; onFail?: () => void }) {
   const { t, lang } = usePrefs()
   const snd = useSound()
   const anySound = snd.sfx || snd.music
@@ -39,7 +39,10 @@ export default function App() {
     timer.current = window.setTimeout(() => setToastText(null), 3200)
   }, [])
 
-  const refreshMe = useCallback(() => api<Me>('/me').then(setMe).catch((e) => setFatal(e.message)), [])
+  // The loading screen waits for this first answer: once the user is loaded the shop is ready to open.
+  const onMeRef = useRef(onMe), onFailRef = useRef(onFail)
+  onMeRef.current = onMe; onFailRef.current = onFail
+  const refreshMe = useCallback(() => api<Me>('/me').then((m) => { setMe(m); onMeRef.current?.(m.first_name ?? '') }).catch((e) => { setFatal(e.message); onFailRef.current?.() }), [])
   useEffect(() => { refreshMe() }, [refreshMe])
 
   // Telegram's native back button closes the product page; a soft sound marks open/close

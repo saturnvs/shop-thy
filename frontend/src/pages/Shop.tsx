@@ -3,6 +3,8 @@ import { Category, Product, api } from '../api'
 import { Empty, Marquee, ProductCard, Skeleton } from '../ui'
 import { usePrefs } from '../prefs'
 import { defaultTheme } from '../themes'
+import { StarsBanner } from '../Stars'
+import StarsGuide from '../Stars'
 
 export default function Shop({ onOpen, toast }: { onOpen: (id: number) => void; toast: (t: string) => void }) {
   const { t } = usePrefs()
@@ -11,6 +13,7 @@ export default function Shop({ onOpen, toast }: { onOpen: (id: number) => void; 
   const [cat, setCat] = useState<number | null>(null)
   const [q, setQ] = useState('')
   const [items, setItems] = useState<Product[] | null>(null)
+  const [stars, setStars] = useState(false)
 
   useEffect(() => { api<Category[]>('/categories').then(setCats).catch((e) => toast(e.message)) }, [toast])
 
@@ -37,6 +40,8 @@ export default function Shop({ onOpen, toast }: { onOpen: (id: number) => void; 
         <span className="hero-count">{items === null ? '–' : t('items_count', { n: items.length })}</span>
       </section>
 
+      <StarsBanner onOpen={() => setStars(true)} />
+
       <Marquee items={cats.map((c) => c.name)} />
 
       <input className="field" placeholder={t('search')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('search')} />
@@ -55,6 +60,7 @@ export default function Shop({ onOpen, toast }: { onOpen: (id: number) => void; 
           {items.map((p, i) => <ProductCard key={p.id} p={p} index={i} onOpen={() => onOpen(p.id)} onFav={() => fav(p)} />)}
         </div>
       )}
+      <StarsGuide open={stars} onClose={() => setStars(false)} />
     </div>
   )
 }
