@@ -3,6 +3,7 @@ import { BRAND } from './brand'
 import { Product, haptic } from './api'
 import { sfx } from './audio'
 import { usePrefs } from './prefs'
+import { isLiteMode } from './lite'
 
 /* ---------- icons ---------- */
 const ICONS = {
@@ -75,7 +76,7 @@ export function Tilt({ children, className = '' }: { children: ReactNode; classN
   const ref = useRef<HTMLDivElement>(null)
   const move = (e: RPointerEvent) => {
     const el = ref.current
-    if (!el) return
+    if (!el || isLiteMode()) return
     const r = el.getBoundingClientRect()
     const x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height
     el.style.setProperty('--ry', `${(x - 0.5) * 14}deg`); el.style.setProperty('--rx', `${(0.5 - y) * 14}deg`)

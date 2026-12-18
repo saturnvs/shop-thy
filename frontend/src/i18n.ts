@@ -106,6 +106,7 @@ const en = {
   msg_sent: 'Message sent. We will reply in the bot chat.',
   // settings
   language: 'Language', theme: 'Theme', themes_dark: 'Dark themes', themes_light: 'Light themes', themes_default: 'Default', font: 'Font',
+  lite: 'Lite mode (faster on slow phones)',
   prefs_button: 'Language, theme & font', font_sample: 'Aa Бб Çç 123',
   theme_neon: 'Neon Red',
   theme_noel: 'Christmas', theme_cyber: 'Cyber Blue', theme_toxic: 'Toxic Green', theme_gold: 'Royal Gold',
@@ -210,6 +211,7 @@ const ru: Record<Key, string> = {
   support_ph: 'Опишите проблему.', send_message: 'Отправить',
   msg_sent: 'Сообщение отправлено. Мы ответим в чате с ботом.',
   language: 'Язык', theme: 'Тема', themes_dark: 'Тёмные темы', themes_light: 'Светлые темы', themes_default: 'По умолчанию', font: 'Шрифт',
+  lite: 'Лёгкий режим (быстрее на слабых телефонах)',
   prefs_button: 'Язык, тема и шрифт', font_sample: 'Aa Бб Çç 123',
   theme_neon: 'Неоновый красный',
   theme_noel: 'Рождество', theme_cyber: 'Кибер-синий', theme_toxic: 'Токсичный зелёный', theme_gold: 'Королевское золото',
@@ -313,6 +315,7 @@ const pt: Record<Key, string> = {
   support_ph: 'Descreva o seu problema.', send_message: 'Enviar mensagem',
   msg_sent: 'Mensagem enviada. Responderemos no chat com o bot.',
   language: 'Idioma', theme: 'Tema', themes_dark: 'Temas escuros', themes_light: 'Temas claros', themes_default: 'Predeterminado', font: 'Fonte',
+  lite: 'Modo lite (más rápido en teléfonos lentos)',
   prefs_button: 'Idioma, tema e fonte', font_sample: 'Aa Бб Çç 123',
   theme_neon: 'Vermelho Neon',
   theme_noel: 'Natal', theme_cyber: 'Azul Cyber', theme_toxic: 'Verde Tóxico', theme_gold: 'Ouro Real',

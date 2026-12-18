@@ -204,7 +204,7 @@ h1, h2, h3, h4 { font-family: var(--font-display); }
 /* ---------- living background ---------- */
 .bg-root { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
 .bg-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.bg-blob { position: absolute; border-radius: 50%; filter: blur(70px); will-change: transform; }
+.bg-blob { position: absolute; border-radius: 50%; filter: blur(60px); contain: strict; }
 .bg-blob.b1 { width: 80vmax; height: 80vmax; left: -30vmax; top: -28vmax; background: rgb(var(--c-ember)); opacity: calc(.5 * var(--glow)); animation: drift-a 22s ease-in-out infinite alternate; }
 .bg-blob.b2 { width: 62vmax; height: 62vmax; right: -34vmax; top: 22%; background: rgb(var(--c-neon)); opacity: calc(.26 * var(--glow)); animation: drift-b 28s ease-in-out infinite alternate; }
 .bg-blob.b3 { width: 70vmax; height: 70vmax; left: 4%; bottom: -36vmax; background: rgb(var(--c-blood)); opacity: calc(.6 * var(--glow)); animation: drift-c 34s ease-in-out infinite alternate; }
@@ -222,7 +222,7 @@ h1, h2, h3, h4 { font-family: var(--font-display); }
 .bg-dot { position: absolute; bottom: -12px; border-radius: 9999px; background: rgb(var(--c-neon)); box-shadow: 0 0 10px rgb(var(--c-neon) / .9); opacity: 0; animation: rise-dot linear infinite; }
 @keyframes rise-dot { 0% { transform: translate3d(0, 0, 0); opacity: 0; } 10% { opacity: .85; } 90% { opacity: .45; } 100% { transform: translate3d(var(--dx), -112vh, 0); opacity: 0; } }
 .bg-grain {
-  position: absolute; inset: -50%; opacity: .07; animation: grain 1s steps(6) infinite;
+  position: absolute; inset: -50%; opacity: .07; animation: grain 1.4s steps(6) infinite;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
 @keyframes grain { 0% { transform: translate(0, 0); } 20% { transform: translate(-3%, 2%); } 40% { transform: translate(2%, -3%); } 60% { transform: translate(-2%, -1%); } 80% { transform: translate(3%, 3%); } 100% { transform: translate(0, 0); } }
@@ -362,3 +362,43 @@ h1, h2, h3, h4 { font-family: var(--font-display); }
 .xmas-ribbon span { padding: .15rem .5rem; border-radius: 9999px; background: rgb(8 22 14 / .78); }
 .xmas-star { position: absolute; border-radius: 9999px; background: #ffe9a8; opacity: 0; box-shadow: 0 0 8px 1px rgb(255 205 90 / .9), 0 0 16px 3px rgb(255 205 90 / .45); animation: twinkle ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .flake.mini { display: none; } }
+
+/* ============================== Low-end devices: lite mode ============================== */
+/* Turned on by itself on slow phones (see src/lite.ts) or with the switch in Settings.
+   Same look and all features, but static where the phone cannot keep up. */
+[data-lite='on'] .bg-blob { filter: none; opacity: .22 !important; animation: none !important; contain: strict; }
+[data-lite='on'] .bg-grid { animation: none; opacity: .35; }
+[data-lite='on'] .bg-grain { display: none; }
+[data-lite='on'] .bg-dot { display: none; }
+[data-lite='on'] .bg-video { display: none; }
+[data-lite='on'] .bg-star { animation-duration: 4s; }
+[data-lite='on'] .flake { filter: none; box-shadow: none; }
+[data-lite='on'] .flake.mini, [data-lite='on'] .flake.big { display: none; }
+[data-lite='on'] .lights i { animation: none; opacity: 1; box-shadow: 0 0 4px currentColor; }
+[data-lite='on'] .xmas-star { display: none; }
+/* no glass blur anywhere: solid, slightly more opaque surfaces */
+[data-lite='on'] .card, [data-lite='on'] .icon-btn, [data-lite='on'] .btn-ghost, [data-lite='on'] .field,
+[data-lite='on'] .glass-pill, [data-lite='on'] .buybar, [data-lite='on'] .nav-pill,
+[data-lite='on'] .backdrop-blur-sm, [data-lite='on'] .backdrop-blur { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+[data-lite='on'] .card { background: linear-gradient(160deg, rgb(var(--c-panel) / .96), rgb(var(--c-coal) / .96)); }
+[data-lite='on'] .buybar, [data-lite='on'] .nav-pill { background: rgb(var(--c-void) / .95); }
+/* heavy glow shadows are kept small; big blur radii cost GPU time on every repaint */
+[data-lite='on'] .btn, [data-lite='on'] .btn::after, [data-lite='on'] .glow-breathe, [data-lite='on'] .live-dot,
+[data-lite='on'] .pcard, [data-lite='on'] .card, [data-lite='on'] .nav-pill, [data-lite='on'] .buybar,
+[data-lite='on'] .marquee-track, [data-lite='on'] .gradient-flow, [data-lite='on'] .bg-dot { animation: none !important; }
+[data-lite='on'] .btn::after { display: none; }
+[data-lite='on'] .btn { box-shadow: 0 0 10px rgb(var(--c-neon) / calc(.35 * var(--glow))); }
+[data-lite='on'] .card, [data-lite='on'] .pcard { box-shadow: 0 8px 18px -14px rgb(var(--c-neon) / calc(.45 * var(--glow))); }
+[data-lite='on'] .marquee { -webkit-mask-image: none; mask-image: none; }
+[data-lite='on'] .tilt { transform: none !important; transition: none; }
+[data-lite='on'] .tilt::after { display: none; }
+[data-lite='on'] .pcard-media, [data-lite='on'] .hero-media img, [data-lite='on'] .hero-media video { animation: none; transition: none; }
+[data-lite='on'] .hero-media img, [data-lite='on'] .hero-media video { transform: none; }
+[data-lite='on'] .spin-border::before, [data-lite='on'] .ring-spin::after { animation: none; opacity: .6; }
+[data-lite='on'] .view, [data-lite='on'] .reveal-in, [data-lite='on'] .rise { animation-duration: .18s; }
+[data-lite='on'] .reveal { opacity: 1; }
+[data-lite='on'] .wordmark { animation: none; }
+[data-lite='on'] .wm-ch { animation-duration: .3s; }
+[data-lite='on'] .skeleton { animation-duration: 2.4s; }
+[data-lite='on'] .price, [data-lite='on'] .neon-text { text-shadow: none; }
+[data-lite='on'] .wheel-disc { filter: none; will-change: auto; }

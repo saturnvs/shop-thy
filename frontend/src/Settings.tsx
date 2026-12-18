@@ -12,7 +12,7 @@ const DARK = THEMES.filter((id) => id !== DEFAULT_ID && !LIGHT_THEMES.includes(i
 const LIGHT = THEMES.filter((id) => LIGHT_THEMES.includes(id))
 
 export default function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { lang, setLang, theme, setTheme, font, setFont, t } = usePrefs()
+  const { lang, setLang, theme, setTheme, font, setFont, lite, setLite, t } = usePrefs()
   const snd = useSound()
   useEffect(() => { if (open) loadAllFonts() }, [open])
 
@@ -61,6 +61,7 @@ export default function SettingsSheet({ open, onClose }: { open: boolean; onClos
           <h4 className="section-label">{t('sound')}</h4>
           <div className="space-y-2">
             <Switch label={t('sound_fx')} on={snd.sfx} onChange={(v) => setSound({ sfx: v })} />
+            <Switch label={t('lite')} on={lite} onChange={setLite} />
             <Switch label={t('sound_music')} on={snd.music} onChange={(v) => setSound({ music: v })} />
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t('sound_music')}>
               {TRACKS.map((tr) => {
