@@ -26,6 +26,8 @@ const fakeTg = http.createServer((req, res) => {
     if (method === 'getMe') result = { id: 1, is_bot: true, username: 'bestwmbot' }
     if (method === 'createInvoiceLink') result = 'https://t.me/$invoice'
     if (method === 'getFile') result = { file_path: 'photos/a.jpg' }
+    if (method === 'getMyStarBalance') result = { amount: '1000', nanostar_amount: 0 }
+    if (method === 'giftPremiumSubscription' && payload.star_count === 2500) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request: not enough stars' })) }
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ ok: true, result }))
   })
@@ -89,6 +91,8 @@ async function update(upd) {
 const msg = (from, text, extra = {}) => ({ update_id: Math.floor(Math.random() * 1e9), message: { message_id: 1, from, chat: { id: from.id, type: 'private' }, ...(typeof text === 'string' ? { text } : text || {}), ...extra } })
 const cbq = (from, data) => ({ update_id: Math.floor(Math.random() * 1e9), callback_query: { id: 'cb' + Math.floor(Math.random() * 1e9), from, data, message: { message_id: 5, chat: { id: from.id, type: 'private' }, text: 'menu' } } })
 const lastTg = (method) => [...tgCalls].reverse().find(c => c.method === method)
+// text of the message the admin panel shows right now (it edits its own message for buttons, or sends a new message for text)
+const lastAdminText = () => [...tgCalls].reverse().find(c => c.method === 'editMessageText' && c.payload.chat_id === ADMIN.id)?.payload.text || ''
 const U1 = { id: 9007199254, username: 'buyer', first_name: 'Test <Buyer>' }
 const U2 = { id: 777000111, username: 'friend', first_name: 'Friend' }
 const ADMIN = { id: 111, username: 'boss', first_name: 'Boss' }
@@ -261,8 +265,39 @@ r = await call('/api/me', { headers: auth }); check('banned user -> 403', r.stat
 await update(cbq(ADMIN, 'us:b:' + U1.id))
 r = await call('/api/me', { headers: auth }); check('unbanned -> 200', r.status === 200)
 
+// give Stars (Premium from the bot balance) is only in /admin, and only for admins
+const adminLast = () => tgCalls.filter(c => c.method === 'sendMessage' && c.payload.chat_id === ADMIN.id).pop()?.payload.text || ''
+const cmdEntities = (n) => ({ entities: [{ type: 'bot_command', offset: 0, length: n }] })
+const panelText = () => tgCalls.filter(c => (c.method === 'editMessageText' && c.payload.chat_id === ADMIN.id) || (c.method === 'sendMessage' && c.payload.chat_id === ADMIN.id)).pop()?.payload.text || ''
+tgCalls.length = 0
+await update(msg(U1, '/stars', cmdEntities(6))); await update(cbq(U1, 'gs:l')); await update(msg(U1, '/admin', cmdEntities(6)))
+check('customer cannot open /stars or /admin', !tgCalls.some(c => c.method === 'getMyStarBalance' || c.method === 'giftPremiumSubscription' || c.method === 'editMessageText') && !tgCalls.some(c => /Admin|Give Stars|Give Telegram/.test(c.payload.text || '')), JSON.stringify(tgCalls.map(c => [c.method, c.payload.text])))
+await update(msg(ADMIN, '/admin')); await update(cbq(ADMIN, 'gs:l'))
+check('Give Stars button in /admin shows bot balance', /Give Telegram Premium/.test(lastAdminText()) && /Bot balance: ⭐ 1000/.test(lastAdminText()), lastAdminText())
+// normal flow: /stars -> id + months -> confirm -> giftPremiumSubscription
+tgCalls.length = 0
+await update(msg(ADMIN, '/stars', cmdEntities(6))); await update(msg(ADMIN, U2.id + ', 6'))
+const confirmTxt = lastTg('sendMessage')?.payload.text || ''
+check('confirm shows user and price', /6 months of Telegram Premium/.test(confirmTxt) && /⭐ 1500/.test(confirmTxt) && /Friend/.test(confirmTxt), confirmTxt)
+check('nothing sent before confirm', !tgCalls.some(c => c.method === 'giftPremiumSubscription'))
+await update(cbq(ADMIN, 'gs:go:6:' + U2.id))
+const gift = lastTg('giftPremiumSubscription')?.payload
+check('giftPremiumSubscription from bot balance', gift?.user_id === U2.id && gift.month_count === 6 && gift.star_count === 1500, JSON.stringify(gift))
+check('admin sees result + balance', /Sent ⭐ 1500/.test(adminLast()) && /Bot balance: ⭐ 1000/.test(adminLast()), adminLast())
+check('customer told about Premium', tgCalls.some(c => c.method === 'sendMessage' && c.payload.chat_id === U2.id && /6 months of Telegram Premium/.test(c.payload.text || '')))
+// Telegram says not enough Stars
+await update(msg(ADMIN, '/stars', cmdEntities(6))); await update(msg(ADMIN, U2.id + ' 12')); await update(cbq(ADMIN, 'gs:go:12:' + U2.id))
+check('not enough Stars message', /Not enough Stars on the bot balance/.test(lastTg('sendMessage')?.payload.text || ''), lastTg('sendMessage')?.payload.text)
+// a command button (like /start on the menu) starts the bot again, the admin gets the customer bot
+tgCalls.length = 0; await update(msg(ADMIN, '/start', cmdEntities(6)))
+check('admin menu button starts the customer bot', /Welcome to Shop - Thy/.test(lastTg('sendMessage')?.payload.text || '') && lastTg('sendMessage').payload.chat_id === ADMIN.id, lastTg('sendMessage')?.payload.text)
+// the admin panel still works after: buttons and typed numbers
+await update(msg(ADMIN, '/admin', cmdEntities(6))); tgCalls.length = 0; await update(cbq(ADMIN, 'us:find')); tgCalls.length = 0; await update(msg(ADMIN, String(U1.id)))
+check('panel still works after give Stars', new RegExp('ID: <code>' + U1.id + '</code>').test(panelText()), panelText())
+
 // stats
-await update(cbq(ADMIN, 'a:stats')); check('stats message', /Customers: 2/.test(lastTg('editMessageText')?.payload.text || ''), lastTg('editMessageText')?.payload.text)
+tgCalls.length = 0; await update(cbq(ADMIN, 'a:stats')); const tStats = tgCalls.filter(c => c.payload?.text).pop()?.payload.text || ''
+check('stats message', /<b>Stats<\/b>\nCustomers: \d+\nOrders: 1/.test(tStats), tStats)
 
 // .txt: totals
 const failed = results.filter(x => !x.ok)

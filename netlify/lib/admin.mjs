@@ -4,7 +4,7 @@ import { cfg } from './env.mjs'
 import { withDb, utcnow } from './db.mjs'
 import { escapeHtml } from './rules.mjs'
 import { ShopError, applyPercent, availability, completeOrder, effectivePrice, getStats, refundOrder, resendOrder, unitsTaken } from './shop.mjs'
-import { api, sendMessageSafe, kb, editMessage } from './tg.mjs'
+import { api, sendMessageSafe, kb, editMessageSafe } from './tg.mjs'
 import { getStep, setStep, clearStep } from './bot.mjs'
 
 const PAGE = 8
@@ -13,8 +13,8 @@ const BACK = [['⬅️ Menu', 'a:menu']]
 const MENU = kb(
   [['📦 Products', 'pr:l:0'], ['🗂 Categories', 'ct:l']],
   [['🧾 Downloads', 'od:l:0'], ['👥 Users', 'us:find']],
-  [['🏷 Promo codes', 'pm:l'], ['🎁 Rewards', 'rw:l']],
-  [['🎡 Lucky Wheel', 'wh:l'], ['📊 Stats', 'a:stats']])
+  [['🎁 Rewards', 'rw:l'], ['🎡 Lucky Wheel', 'wh:l']],
+  [['💎 Give Stars', 'gs:l'], ['📊 Stats', 'a:stats']])
 
 const PROMPTS = {
   title: 'Send the new title.',
@@ -35,7 +35,7 @@ const PROMO_HELP = 'Send: <code>CODE PERCENT [MAX_USES] [END] [START]</code>\n' 
 
 const LABEL = { paid: 'to process', delivered: 'completed' }
 const ICON = { pending: '⏳', paid: '💳', delivering: '📤', delivered: '✅', refunded: '↩️', expired: '⌛' }
-const ADMIN_CB = /^(a:|pr:|ct:|pm:|rw:|od:|us:|wh:|tk:)/
+const ADMIN_CB = /^(a:|pr:|ct:|pm:|rw:|od:|us:|wh:|tk:|gs:)/
 
 function toInt(v, lo = 1, hi = 1e7) {
   if (!/^-?\d+$/.test(String(v).trim())) throw new Error('Please send a whole number.')
@@ -57,7 +57,7 @@ const priceText = (p) => { const { price, listPrice, onSale } = effectivePrice(p
 /** Sends a new message (for message events), or edits the message of a button (callback). */
 async function send(ev, text, markup) {
   const chatId = ev.callback_query ? ev.callback_query.message.chat.id : ev.message.chat.id
-  if (ev.callback_query) return editMessage(chatId, ev.callback_query.message.message_id, text, markup)
+  if (ev.callback_query) return editMessageSafe(chatId, ev.callback_query.message.message_id, text, markup)
   return sendMessageSafe(chatId, text, markup ? { reply_markup: markup } : {})
 }
 const reply = (chatId, text, markup) => sendMessageSafe(chatId, text, markup ? { reply_markup: markup } : {})
@@ -203,6 +203,82 @@ async function wheelList(ctx) {
   return send(ctx, '🎡 <b>Lucky Wheel</b>\nChance of a prize = its weight / total weight of active prizes.', kb(...btn, BACK))
 }
 
+// ---------- give Stars (admin only) ----------
+// Telegram does not allow a bot to send Stars from its balance to a person.
+// The Bot API lets a bot spend its own Stars on Telegram Premium for a user (giftPremiumSubscription).
+// The price is fixed by Telegram: 1000 Stars = 3 months, 1500 = 6 months, 2500 = 12 months.
+const PREMIUM = [[1000, 3], [1500, 6], [2500, 12]]
+
+function tgErrorText(err) {
+  if (err?.tgDescription) return err.tgDescription
+  const m = /Telegram \w+ failed: (.*)/.exec(err?.message || '')
+  return m ? m[1] : err?.message || String(err)
+}
+// getMyStarBalance returns { amount, nanostar_amount } (older Bot API versions used { balance })
+const balanceLine = (b) => `Bot balance: ⭐ ${b?.amount ?? b?.balance ?? 0}`
+async function botBalance() {
+  try { return await api('getMyStarBalance') } catch (err) {
+    console.error('getMyStarBalance failed', err.message || err)
+    return null
+  }
+}
+async function giftMenu(ev, notice = '', markup) {
+  const bal = await botBalance()
+  const text = `${notice}💎 <b>Give Telegram Premium with bot Stars</b>\n` +
+    `${bal ? balanceLine(bal) : 'Bot balance: not available right now.'}\n\n` +
+    'Telegram does not let a bot send Stars to a person. The bot can spend its Stars on a Telegram Premium gift instead.\n' +
+    'Price from the bot balance: ⭐ 1000 = 3 months · ⭐ 1500 = 6 months · ⭐ 2500 = 12 months\n\n' +
+    'Send the customer Telegram ID and the months: <code>123456789 3</code>\n' +
+    'Comma is OK too: <code>123456789, 6</code>\n\n/cancel to abort.'
+  const opts = PREMIUM.map(([stars, months]) => [`⭐ ${stars} · ${months} months`, `gs:go:${months}`])
+  return send(ev, text, markup || kb(...opts, [['🔄 Refresh balance', 'gs:l']], BACK))
+}
+async function giftStart(ev) {
+  const id = ev.message?.from?.id ?? ev.callback_query?.from?.id
+  await withDb((db) => setStep(db, id, 'gs_give'))
+  return giftMenu(ev)
+}
+async function routeGift(ev, data, adminId) {
+  await withDb((db) => clearStep(db, adminId))
+  const p = data.split(':')
+  if (p[1] === 'go' && p[2]) return sendPremium(ev, ev.callback_query.message.chat.id, Number(p[3]) || null, Number(p[2]))
+  return giftMenu(ev)
+}
+
+/** Gives Telegram Premium paid with the bot's Stars. */
+async function sendPremium(ev, chatId, uid, months) {
+  const plan = PREMIUM.find(([, m]) => m === months)
+  const say = (text, markup) => reply(chatId, text, markup)
+  if (!plan || !Number.isSafeInteger(uid)) return say('⚠️ Choose 3, 6 or 12 months.', kb([['⬅️ Give Stars', 'gs:l']]))
+  const [stars] = plan
+  const bal = await botBalance()
+  const have = Number(bal?.amount ?? bal?.balance ?? 0)
+  const low = bal && have < stars ? `\n⚠️ Stars not available yet. The bot balance shows ⭐ ${have}.` : ''
+  try {
+    await api('giftPremiumSubscription', { user_id: uid, month_count: months, star_count: stars })
+  } catch (err) {
+    const d = err.tgDescription || tgErrorText(err)
+    if (err.tgCode === 403 || /forbidden/i.test(d)) {
+      return say(`🚫 <b>You can't use this feature.</b>\nTelegram said: ${escapeHtml(d)}\n\nOnly the bot owner can give Premium with the bot Stars. Add this Telegram ID to ADMIN_IDS to use the panel: <code>${ev.callback_query?.from?.id ?? '-'}</code>`, kb(BACK))
+    }
+    if (/not enough|balance|insufficient/i.test(d)) {
+      return say(`⚠️ <b>Not enough Stars on the bot balance.</b>\nTelegram said: ${escapeHtml(d)}\n\nStars from new orders can take up to 21 days before the bot can use them.${low}`,
+        kb([['🔄 Try again', `gs:go:${months}`], ['⬅️ Give Stars', 'gs:l']]))
+    }
+    if (/STARGIFT_PEER_INVALID|PASSAGE_INVALID/i.test(d)) {
+      const age = err.tgParameters?.passport_requested ? '. Does this user have Telegram Passport?' : ''
+      return say(`⚠️ <b>Could not send Premium to ${uid}.</b>\nTelegram said: ${escapeHtml(d)}${age}\n\nThe user must have opened this bot and allow gifts in their Privacy settings.\nCheck the ID and try again.`, kb([['🔄 Try again', `gs:go:${months}`], ['⬅️ Give Stars', 'gs:l']]))
+    }
+    console.error('giftPremiumSubscription failed', err.message || err)
+    return say(`⚠️ <b>Telegram refused the gift.</b>\n${escapeHtml(d)}\n\nCheck the ID, or try again later.${low}`, kb([['🔄 Try again', `gs:go:${months}`], ['⬅️ Give Stars', 'gs:l']]))
+  }
+  const after = await botBalance()
+  const left = after ? `\n${balanceLine(after)}` : ''
+  await sendMessageSafe(uid, `🎁 <b>You received ${months} months of Telegram Premium!</b> It is active on your account now.`)
+  return say(`✅ Sent ⭐ ${stars} from the bot balance: <b>${months} months of Telegram Premium</b> to <code>${uid}</code>.${left}`,
+    kb([['💎 Give more', 'gs:l']], BACK))
+}
+
 // ---------- entry point ----------
 /** Handles one update from an admin. Returns false when the update belongs to the normal customer flow. */
 export async function handleAdmin(ev) {
@@ -210,16 +286,24 @@ export async function handleAdmin(ev) {
     const data = ev.callback_query.data || ''
     if (!ADMIN_CB.test(data)) return false
     await api('answerCallbackQuery', { callback_query_id: ev.callback_query.id }).catch(() => null)
-    await routeCallback(ev, data, ev.callback_query.from.id)
+    if (data.startsWith('gs:')) await routeGift(ev, data, ev.callback_query.from.id)
+    else await routeCallback(ev, data, ev.callback_query.from.id)
     return true
   }
   const m = ev.message
   if (!m) return false
   const adminId = m.from.id
-  const text = (m.text || '').trim()
+  const textRaw = m.text || ''
+  const text = textRaw.trim()
   if (text.startsWith('/admin')) {
     await withDb((db) => clearStep(db, adminId))
     await m_send(ev, `🔧 <b>${escapeHtml(cfg.shopName)} · Admin</b>\nChoose a section. /cancel stops any running action.`, MENU)
+    return true
+  }
+  // /stars is a shortcut to "Give Stars". Other commands (like /start) go to the normal bot, even for admins.
+  if (/^\/stars(@\w+)?(\s|$)/.test(text)) {
+    await withDb((db) => clearStep(db, adminId))
+    await giftStart(ev)
     return true
   }
   if (text.startsWith('/cancel')) {
@@ -227,8 +311,14 @@ export async function handleAdmin(ev) {
     await m_send(ev, 'Cancelled.', kb(BACK))
     return true
   }
-  if (text.startsWith('/')) return false
+  // Admin panel answers start with text and are always taken by the panel. A command (text with a command entity, e.g. a menu button)
+  // starts the bot again, unless the panel is waiting for free text (a message to a customer, a support reply).
+  const isCommand = /^\//.test(text) && (m.entities || []).some(e => e.type === 'bot_command' && e.offset === 0 && e.length >= text.trimEnd().split(/\s/)[0].length)
   const state = await withDb((db) => getStep(db, adminId))
+  if (isCommand && !['od_msg', 'tk_reply'].includes(state?.step)) {
+    await withDb((db) => clearStep(db, adminId))
+    return false
+  }
   if (!state) return false
   await routeTyped(ev, state)
   return true
@@ -242,6 +332,7 @@ async function routeCallback(ev, data, adminId) {
 
   if (data === 'a:menu') { await reset(); return send(ev, `🔧 <b>${escapeHtml(cfg.shopName)} · Admin</b>`, MENU) }
   if (data === 'a:stats') return statsView(ev)
+  if (data === 'gs:l') { await reset(); return giftStart(ev) }
 
   if (data.startsWith('pr:l:')) { await reset(); return productList(ev, Number(a) || 0) }
   if (data.startsWith('pr:v:')) { await reset(); return productView(ev, Number(a)) }
@@ -612,6 +703,20 @@ async function routeTyped(ev, state) {
           await clearStep(db, adminId)
         })
         return await say('✅ Saved.', kb([['⬅️ Wheel', 'wh:l']]))
+      }
+      case 'gs_give': {
+        const t = text.trim().match(/^(\d{1,15})(?:\s*,\s*|\s+)(\d{1,2})$/)
+        if (!t) return await say('⚠️ Send the customer ID and the months, e.g. <code>123456789 3</code>. Months: 3, 6 or 12.\n/cancel to abort.')
+        const uid = Number(t[1]), months = Number(t[2])
+        const plan = PREMIUM.find(([, m]) => m === months)
+        if (!plan) return await say('⚠️ Months must be 3, 6 or 12.', kb([['⬅️ Give Stars', 'gs:l']]))
+        const [stars] = plan
+        const u = await withDb((db) => db.one('SELECT * FROM users WHERE id = $1', [uid]))
+        return await say(`Send <b>${months} months of Telegram Premium</b> to ` + (u
+          ? `<b>${escapeHtml(u.first_name || '')}</b> @${u.username || '-'} (<code>${uid}</code>)`
+          : `<code>${uid}</code> (not seen in the bot yet)`) +
+          ` for <b>⭐ ${stars}</b> from the bot balance?\nThis is final. Telegram does not refund Premium gifts.`,
+          kb([['✅ Send Premium', `gs:go:${months}:${uid}`], ['Cancel', 'gs:l']]))
       }
       case 'tk_reply': {
         const t = await withDb(async (db) => {
