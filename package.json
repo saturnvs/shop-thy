@@ -7,5 +7,8 @@
     "dev": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
     "typecheck": "npm --prefix frontend run typecheck"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
   }
 }

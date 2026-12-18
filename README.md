@@ -67,6 +67,46 @@ server from §2 and let Vercel serve only the UI.
 4. Point `WEBAPP_URL` in `.env` (and the bot’s Web App URL in @BotFather → `/newapp`) at the
    Vercel domain so the Mini App opens from the bot.
 
+## 2c. Deploy everything on Netlify (free, no server)
+
+Netlify can host the whole shop: the static Mini App and a Node.js version of the backend
+(`netlify/functions/` + `netlify/lib/`, a port of `backend/app`). The bot uses a Telegram
+**webhook** instead of polling. The database is a free Postgres such as Neon (no card).
+
+Steps:
+
+1. **Database (Neon):** neon.com → New project → copy the connection string
+   (`postgresql://…neon.tech/…?sslmode=require`). Open the SQL editor (or `psql`) and run
+   `migrations/0004_netlify.sql` once. It creates the same tables as the Python migrations.
+2. **Netlify site:** app.netlify.com → Add new site → Import an existing project →
+   GitHub → `saturnvs/shop-thy`. `netlify.toml` already sets the build and functions.
+3. **Environment variables** (Site configuration → Environment variables, scope **Functions**):
+
+   | Name | Value |
+   |---|---|
+   | `BOT_TOKEN` | token from @BotFather (type it in Netlify, never in chat) |
+   | `DATABASE_URL` | the Neon connection string |
+   | `DB_SSL` | `true` (already the default) |
+   | `WEBAPP_URL` | `https://<your-site>.netlify.app` (no trailing slash) |
+   | `ADMIN_IDS` | `7745963289,5468592449` |
+   | `SHOP_NAME`, `SUPPORT_USERNAME`, `POINTS_PER_STAR`, … | optional, see `.env.example` |
+
+   Then **Deploys → Trigger deploy → Deploy site** (variables apply after a new deploy).
+4. **One-time setup:** open `https://<your-site>.netlify.app/api/setup` in a browser. It sets the
+   Telegram webhook (`/telegram/webhook`), the “Shop” menu button and the bot commands.
+   The answer must show `"ok": true` and `"database_ok": true`.
+5. **BotFather:** `/newapp` (or `/setmenubutton`) → Mini App URL = `https://<your-site>.netlify.app`.
+6. Test: `/start` in the bot, open the shop, buy a product, check the admin ticket arrives.
+
+Notes:
+- No server is needed: `/api/*`, `/health` and `/telegram/webhook` are one Netlify Function (`api`).
+- The webhook is protected by the bot token (Telegram sends it in `X-Telegram-Bot-Api-Secret-Token`).
+- Admin panel (`/admin` in the bot) works the same; its waiting steps are stored in the `bot_state` table.
+- Media previews are streamed from Telegram through `/api/products/<id>/media` (no disk storage needed).
+- Netlify Free has 300 credits/month; a low-traffic shop fits easily. If credits run out the site pauses until next month.
+- Deploy from a terminal instead: `NETLIFY_AUTH_TOKEN=… scripts/netlify_deploy.sh` (add `SET_ENV=1` to upload variables from `.env`).
+- Local test of the Netlify code: `TEST_PG_URL=postgres://… node netlify/test/local.mjs` (uses a throw-away database).
+
 ## 3. Add your first products
 
 Open the bot as an admin and send `/admin`.

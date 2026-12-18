@@ -1,12 +1,17 @@
+# Netlify config for the whole shop: static Mini App (frontend/) + Node.js functions, including the bot webhook.
+# All paths are relative to the repository root (the base directory).
 [build]
-  base = "frontend"
-  command = "npm run build"
-  publish = "dist"
+  command = "npm --prefix frontend ci --no-audit --no-fund && npm --prefix frontend run build"
+  publish = "frontend/dist"
 
 [build.environment]
-  NODE_VERSION = "20"
+  NODE_VERSION = "24"
 
-# Single-page app: every path serves index.html
+[functions]
+  # .mjs files in netlify/functions. "pg" is installed from the root package.json and bundled by Netlify (esbuild).
+  node_bundler = "esbuild"
+
+# Single-page app: every other path serves index.html
 [[redirects]]
   from = "/*"
   to = "/index.html"
