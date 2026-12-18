@@ -1,6 +1,6 @@
 import { ReactNode, createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { DEFAULT_LANG, Key, LANG_IDS, Lang, setCurrentLang, translate } from './i18n'
-import { DEFAULT_THEME, THEMES, ThemeId, applyTheme } from './themes'
+import { DEFAULT_THEME, AVAILABLE_THEMES, THEMES, ThemeId, applyTheme } from './themes'
 import { DEFAULT_FONT, FONT_IDS, FontId, applyFont } from './fonts'
 import { tg } from './api'
 
@@ -35,7 +35,7 @@ const Ctx = createContext<Prefs | null>(null)
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => readLocal(KEYS.lang, LANG_IDS, DEFAULT_LANG))
-  const [theme, setThemeState] = useState<ThemeId>(() => readLocal(KEYS.theme, THEMES, DEFAULT_THEME))
+  const [theme, setThemeState] = useState<ThemeId>(() => readLocal(KEYS.theme, AVAILABLE_THEMES, DEFAULT_THEME))
   const [font, setFontState] = useState<FontId>(() => readLocal(KEYS.font, FONT_IDS, DEFAULT_FONT))
   setCurrentLang(lang)
 
@@ -49,7 +49,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       cloud()?.getItems([CLOUD.lang, CLOUD.theme, CLOUD.font], (err: unknown, v: Record<string, string> | undefined) => {
         if (err || !v) return
         if (isOneOf(LANG_IDS, v[CLOUD.lang])) setLangState(v[CLOUD.lang] as Lang)
-        if (isOneOf(THEMES, v[CLOUD.theme])) setThemeState(v[CLOUD.theme] as ThemeId)
+        if (isOneOf(AVAILABLE_THEMES, v[CLOUD.theme])) setThemeState(v[CLOUD.theme] as ThemeId)
         if (isOneOf(FONT_IDS, v[CLOUD.font])) setFontState(v[CLOUD.font] as FontId)
       })
     } catch { /* ignore */ }
